@@ -112,7 +112,8 @@ than access to protected state.
 * `internal/debug` owns retained DebugSessions, commands, paused-state
   inspection, event streams, and cleanup.
 * `internal/dap` adapts workspace, execution, and debug services to one stdio DAP
-  session and owns all DAP handles and client-coordinate conversion.
+  session and owns stop-scoped DAP handles, client-coordinate conversion, and
+  direct or virtual presentations for scope bindings and runtime pages.
 * `internal/language` owns editor overlays, source snapshot resolution, analysis
   coalescing and caching, diagnostics, formatting, and language features.
 * `internal/lsp` adapts the language service to LSP lifecycle, capabilities,

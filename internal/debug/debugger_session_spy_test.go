@@ -18,6 +18,7 @@ type (
 		breakpoint apidebugger.BreakpointID
 		frame      int
 		reference  apidebugger.ValueReference
+		page       apidebugger.VariablePage
 		expression string
 	}
 
@@ -223,8 +224,9 @@ func (s *debuggerSessionSpy) FrameLocals(ctx context.Context, frame int) ([]apid
 func (s *debuggerSessionSpy) Variables(
 	ctx context.Context,
 	reference apidebugger.ValueReference,
+	page apidebugger.VariablePage,
 ) ([]apidebugger.Variable, error) {
-	s.record(debuggerCommand{ctx: ctx, name: "variables", reference: reference})
+	s.record(debuggerCommand{ctx: ctx, name: "variables", reference: reference, page: page})
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

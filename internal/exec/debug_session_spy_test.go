@@ -77,7 +77,7 @@ func (s *debugSessionSpy) FrameLocals(context.Context, int) ([]apidebugger.Varia
 	return nil, nil
 }
 
-func (s *debugSessionSpy) Variables(context.Context, apidebugger.ValueReference) ([]apidebugger.Variable, error) {
+func (s *debugSessionSpy) Variables(context.Context, apidebugger.ValueReference, apidebugger.VariablePage) ([]apidebugger.Variable, error) {
 	return nil, nil
 }
 

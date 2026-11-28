@@ -70,16 +70,27 @@ func (d *session) requireActive() error {
 }
 
 func (d *session) requireStopped() error {
+	_, err := d.stopSequence()
+
+	return err
+}
+
+func (d *session) stopSequence() (uint64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	if d.state == StateRunning {
-		return ErrSessionRunning
+		return 0, ErrSessionRunning
 	}
 
-	if d.state != StateStopped || d.close.Started() {
-		return ErrSessionNotStopped
+	if d.state != StateStopped || d.terminating || d.close.Started() {
+		return 0, ErrSessionNotStopped
 	}
 
-	return nil
+	// A cached inspection can reach publication before the connection observer runs.
+	if d.connection != nil && d.failConnectionLocked() {
+		return 0, ErrSessionNotStopped
+	}
+
+	return d.sequence, nil
 }

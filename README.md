@@ -244,6 +244,8 @@ acquisition does not close the binding. Callers settle outputs, sessions/debugge
 and plans before releasing a binding; owner shutdown closes remaining roots
 after child services settle. Definitive connection loss does not revive or replay
 an existing binding; a new explicit acquisition performs a fresh handshake.
+External hosts must support Wire handshake revision `v2` (Wire
+`v1.0.0-alpha.6`). An older host fails acquisition of the selected runtime.
 
 Without a file, the catalog contains only `local`. Omitting `defaultRuntime`
 selects `local`; explicit blank or unknown defaults fail startup.

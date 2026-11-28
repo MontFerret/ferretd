@@ -22,11 +22,10 @@ var (
 )
 
 func buildLanguageCompletionItems() ([]CompletionItem, []CompletionItem) {
-	words := compiler.SyntaxWords()
-	all := make([]CompletionItem, 0, len(words))
+	all := make([]CompletionItem, 0, len(syntaxWords))
 	statements := make([]CompletionItem, 0, len(statementCompletionWords))
 
-	for _, word := range words {
+	for _, word := range syntaxWords {
 		kind, detail, ok := completionKindForSyntaxWord(word.Category)
 		if !ok {
 			continue

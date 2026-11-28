@@ -18,10 +18,13 @@ type (
 	}
 	breakpointDebugger struct {
 		apidebugger.Session
-		framesFn   func(context.Context) ([]apidebugger.Frame, error)
-		startFn    func(context.Context) (*apidebugger.Event, error)
-		continueFn func(context.Context) (*apidebugger.Event, error)
-		replaceFn  func(context.Context, string, []apidebugger.BreakpointRequest) ([]apidebugger.Breakpoint, error)
+		framesFn      func(context.Context) ([]apidebugger.Frame, error)
+		frameLocalsFn func(context.Context, int) ([]apidebugger.Variable, error)
+		variablesFn   func(context.Context, apidebugger.ValueReference, apidebugger.VariablePage) ([]apidebugger.Variable, error)
+		evaluateFn    func(context.Context, int, string) (apidebugger.Value, error)
+		startFn       func(context.Context) (*apidebugger.Event, error)
+		continueFn    func(context.Context) (*apidebugger.Event, error)
+		replaceFn     func(context.Context, string, []apidebugger.BreakpointRequest) ([]apidebugger.Breakpoint, error)
 	}
 )
 
@@ -75,4 +78,28 @@ func (d *breakpointDebugger) Frames(ctx context.Context) ([]apidebugger.Frame, e
 	}
 
 	return d.Session.Frames(ctx)
+}
+
+func (d *breakpointDebugger) FrameLocals(ctx context.Context, frame int) ([]apidebugger.Variable, error) {
+	if d.frameLocalsFn != nil {
+		return d.frameLocalsFn(ctx, frame)
+	}
+
+	return d.Session.FrameLocals(ctx, frame)
+}
+
+func (d *breakpointDebugger) EvaluateFrame(ctx context.Context, frame int, expression string) (apidebugger.Value, error) {
+	if d.evaluateFn != nil {
+		return d.evaluateFn(ctx, frame, expression)
+	}
+
+	return d.Session.EvaluateFrame(ctx, frame, expression)
+}
+
+func (d *breakpointDebugger) Variables(ctx context.Context, ref apidebugger.ValueReference, page apidebugger.VariablePage) ([]apidebugger.Variable, error) {
+	if d.variablesFn != nil {
+		return d.variablesFn(ctx, ref, page)
+	}
+
+	return d.Session.Variables(ctx, ref, page)
 }

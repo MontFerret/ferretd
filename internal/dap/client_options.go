@@ -4,12 +4,16 @@ import "errors"
 
 type (
 	initializeClientOptions struct {
-		PathFormat      *string `json:"pathFormat"`
-		LinesStartAt1   *bool   `json:"linesStartAt1"`
-		ColumnsStartAt1 *bool   `json:"columnsStartAt1"`
+		SupportsVariableType   bool    `json:"supportsVariableType"`
+		SupportsVariablePaging bool    `json:"supportsVariablePaging"`
+		PathFormat             *string `json:"pathFormat"`
+		LinesStartAt1          *bool   `json:"linesStartAt1"`
+		ColumnsStartAt1        *bool   `json:"columnsStartAt1"`
 	}
 
 	clientOptions struct {
+		variableType    bool
+		variablePaging  bool
 		pathFormat      pathFormat
 		linesStartAt1   bool
 		columnsStartAt1 bool
@@ -47,6 +51,8 @@ func (o initializeClientOptions) normalized() (clientOptions, error) {
 	}
 
 	return clientOptions{
+		variableType:    o.SupportsVariableType,
+		variablePaging:  o.SupportsVariablePaging,
 		pathFormat:      format,
 		linesStartAt1:   linesStartAt1,
 		columnsStartAt1: columnsStartAt1,

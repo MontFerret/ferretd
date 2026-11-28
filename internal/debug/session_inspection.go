@@ -57,6 +57,7 @@ func (d *session) scopes(ctx context.Context, frame int) ([]Scope, error) {
 func (d *session) variables(
 	ctx context.Context,
 	reference apidebugger.ValueReference,
+	page apidebugger.VariablePage,
 ) ([]apidebugger.Variable, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -69,7 +70,7 @@ func (d *session) variables(
 		return nil, err
 	}
 
-	return d.runtime.Debugger().Variables(ctx, reference)
+	return d.runtime.Debugger().Variables(ctx, reference, page)
 }
 
 // evaluate evaluates a side-effect-free expression in one paused frame.

@@ -22,7 +22,7 @@ func TestDAPRawRuntimeCapabilitiesAndAcknowledgment(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for _, name := range []string{"supportsFerretRuntimeSelection", "supportsCancelRequest", "supportsConfigurationDoneRequest", "supportsEvaluateForHovers", "supportsTerminateRequest"} {
+			for _, name := range []string{"supportsFerretRuntimeSelection", "supportsCancelRequest", "supportsConfigurationDoneRequest", "supportsDelayedStackTraceLoading", "supportsEvaluateForHovers", "supportsTerminateRequest"} {
 				if !capabilities[name] {
 					t.Fatalf("missing capability %q: %s", name, initialized["body"])
 				}

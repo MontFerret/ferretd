@@ -383,9 +383,16 @@ func TestDebugSessionLifecycleBreakpointsFramesScopesAndEvaluation(t *testing.T)
 		t.Fatalf("scopes = %+v", scopes)
 	}
 
-	variables, err := fixture.manager.Variables(context.Background(), created.ID, 77)
+	page := apidebugger.VariablePage{Filter: apidebugger.VariableFilterNamed, Start: 999980, Count: 20}
+
+	variables, err := fixture.manager.Variables(context.Background(), created.ID, 77, page)
 	if err != nil || len(variables) != 1 || variables[0].Name != "child" {
 		t.Fatalf("variables = %+v, %v", variables, err)
+	}
+
+	commandsAfterPage := debuggerSession.recordedCommands()
+	if got := commandsAfterPage[len(commandsAfterPage)-1]; got.page != page || got.reference != 77 {
+		t.Fatalf("hosted page = %+v", got)
 	}
 
 	value, err := fixture.manager.Evaluate(context.Background(), created.ID, 1, "@input + 3")

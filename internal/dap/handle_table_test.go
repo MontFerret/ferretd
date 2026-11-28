@@ -1,138 +1,143 @@
 package dap
 
 import (
+	"errors"
+	"math"
 	"testing"
 
-	apidebugger "github.com/MontFerret/api/debugger"
+	"github.com/MontFerret/ferretd/internal/debug"
 )
 
-func TestHandleTableClassifiesCurrentAndMostRecentlyInvalidatedHandles(t *testing.T) {
+func TestHandleTableStableIdentitiesAndTypedTombstones(t *testing.T) {
 	table := newHandleTable()
-
-	frameIDs := []int{table.Frame(0), table.Frame(1), table.Frame(2)}
-	if frameIDs[0] == frameIDs[1] || frameIDs[0] == frameIDs[2] || frameIDs[1] == frameIDs[2] {
-		t.Fatalf("recursive frame handles are not distinct: %v", frameIDs)
+	keys := []handleKey{
+		{kind: frameHandle}, {kind: frameHandle, frame: 1},
+		{kind: scopeHandle, scope: debug.ScopeLocals}, {kind: scopeHandle, scope: debug.ScopeParameters},
+		{kind: scopeHandle, frame: 1, scope: debug.ScopeLocals},
+		{kind: variableHandle, reference: 11},
+		{kind: scopeRangeHandle, scope: debug.ScopeLocals, first: 100, length: 100},
 	}
+	previous := 0
+	for stop := uint64(1); stop <= 100; stop++ {
+		batch := table.begin("session", stop)
+		for i, key := range keys {
+			id, err := batch.stage(handleEntry{handleKey: key})
+			if err != nil || id != previous+i+1 {
+				t.Fatalf("stage %+v = %d, %v", key, id, err)
+			}
 
-	for index, handle := range frameIDs {
-		got, status := table.FrameIndex(handle)
-		if status != handleCurrent || got != index {
-			t.Fatalf("FrameIndex(%d) = (%d, %v), want (%d, current)", handle, got, status, index)
-		}
-	}
+			again, err := batch.stage(handleEntry{handleKey: key})
+			if err != nil || again != id {
+				t.Fatalf("duplicate staged = %d, %v", again, err)
+			}
 
-	scopeVariables := []apidebugger.Variable{{
-		Name:  "value",
-		Value: apidebugger.Value{Display: "1"},
-	}}
-	scopeID := table.Scope(scopeVariables)
-
-	variableID := table.Variable(apidebugger.ValueReference(17))
-	if variableID == 0 || table.Variable(0) != 0 {
-		t.Fatalf("variable handles = (%d, %d), want nonzero and zero", variableID, table.Variable(0))
-	}
-
-	if _, status := table.ScopeVariables(frameIDs[0]); status != handleInvalid {
-		t.Fatalf("frame handle classified as scope: %v", status)
-	}
-
-	if _, status := table.VariableReference(scopeID); status != handleInvalid {
-		t.Fatalf("scope handle classified as variable: %v", status)
-	}
-
-	if _, status := table.FrameIndex(variableID); status != handleInvalid {
-		t.Fatalf("variable handle classified as frame: %v", status)
-	}
-
-	invalidated := table.Invalidate()
-	if invalidated.frames != 3 || invalidated.scopes != 1 || invalidated.variables != 1 ||
-		invalidated.stale != 5 {
-		t.Fatalf("Invalidate() = %+v, want 3 frames, 1 scope, 1 variable, 5 stale", invalidated)
-	}
-
-	for _, handle := range frameIDs {
-		if _, status := table.FrameIndex(handle); status != handleStale {
-			t.Fatalf("FrameIndex(%d) status = %v, want stale", handle, status)
-		}
-	}
-
-	if variables, status := table.ScopeVariables(scopeID); status != handleStale || variables != nil {
-		t.Fatalf("ScopeVariables(%d) = (%v, %v), want (nil, stale)", scopeID, variables, status)
-	}
-
-	if reference, status := table.VariableReference(variableID); status != handleStale || reference != 0 {
-		t.Fatalf("VariableReference(%d) = (%d, %v), want (0, stale)", variableID, reference, status)
-	}
-
-	if _, status := table.VariableReference(frameIDs[0]); status != handleInvalid {
-		t.Fatalf("stale frame handle classified as stale variable: %v", status)
-	}
-
-	if _, status := table.FrameIndex(scopeID); status != handleInvalid {
-		t.Fatalf("stale scope handle classified as stale frame: %v", status)
-	}
-
-	if _, status := table.FrameIndex(1_000_000); status != handleInvalid {
-		t.Fatalf("random frame handle status = %v, want invalid", status)
-	}
-
-	if _, status := table.FrameIndex(-1); status != handleInvalid {
-		t.Fatalf("negative frame handle status = %v, want invalid", status)
-	}
-
-	duplicate := table.Invalidate()
-	if duplicate.frames != 0 || duplicate.scopes != 0 || duplicate.variables != 0 ||
-		duplicate.stale != invalidated.stale {
-		t.Fatalf("duplicate Invalidate() = %+v, want tombstones preserved from %+v", duplicate, invalidated)
-	}
-
-	nextFrame := table.Frame(9)
-	if nextFrame <= variableID {
-		t.Fatalf("next frame handle = %d, want greater than prior handle %d", nextFrame, variableID)
-	}
-
-	if got, status := table.FrameIndex(nextFrame); status != handleCurrent || got != 9 {
-		t.Fatalf("FrameIndex(%d) = (%d, %v), want (9, current)", nextFrame, got, status)
-	}
-
-	if _, status := table.FrameIndex(frameIDs[0]); status != handleStale {
-		t.Fatalf("prior frame status before next invalidation = %v, want stale", status)
-	}
-
-	table.Invalidate()
-
-	if _, status := table.FrameIndex(nextFrame); status != handleStale {
-		t.Fatalf("new frame status after invalidation = %v, want stale", status)
-	}
-
-	if _, status := table.FrameIndex(frameIDs[0]); status != handleInvalid {
-		t.Fatalf("older tombstone status = %v, want invalid", status)
-	}
-}
-
-func TestHandleTableNeverAliasesHandlesAcrossRepeatedCycles(t *testing.T) {
-	table := newHandleTable()
-	lastHandle := 0
-	allocated := make([]int, 0, 100)
-
-	for cycle := range 100 {
-		handle := table.Frame(cycle)
-		if handle <= lastHandle {
-			t.Fatalf("cycle %d handle = %d, want greater than %d", cycle, handle, lastHandle)
-		}
-
-		for priorCycle, prior := range allocated {
-			if _, status := table.FrameIndex(prior); status == handleCurrent {
-				t.Fatalf("cycle %d prior handle %d from cycle %d aliases current payload", cycle, prior, priorCycle)
+			if _, status := table.lookup(id); status != handleInvalid {
+				t.Fatal("unpublished handle visible")
 			}
 		}
 
-		allocated = append(allocated, handle)
-		lastHandle = handle
-		table.Invalidate()
-
-		if _, status := table.FrameIndex(handle); status != handleStale {
-			t.Fatalf("cycle %d invalidated handle status = %v, want stale", cycle, status)
+		if err := batch.commit(); err != nil {
+			t.Fatal(err)
 		}
+
+		repeat := table.begin("session", stop)
+		for i, key := range keys {
+			id, err := repeat.stage(handleEntry{handleKey: key})
+			if err != nil || id != previous+i+1 || len(repeat.entries) != 0 {
+				t.Fatalf("repeat handle = %d, %v", id, err)
+			}
+
+			entry, status := table.lookup(id)
+			if entry.handleKey != key || status != handleCurrent {
+				t.Fatalf("lookup(%d) = %+v, %v", id, entry, status)
+			}
+
+			if stop > 1 {
+				old, status := table.lookup(id - len(keys))
+				if status != handleStale || old.kind != key.kind || old.view.bindings != nil {
+					t.Fatal("latest typed tombstone lost")
+				}
+			}
+
+			if stop > 2 {
+				if _, status := table.lookup(id - 2*len(keys)); status != handleInvalid {
+					t.Fatal("obsolete tombstone retained")
+				}
+			}
+		}
+
+		previous += len(keys)
+	}
+}
+
+func TestHandleBatchExhaustionAndReplacementStop(t *testing.T) {
+	table := newHandleTable()
+	table.next = math.MaxInt32 - 1
+	batch := table.begin("session", 1)
+
+	old, err := batch.stage(handleEntry{handleKey: handleKey{kind: variableHandle, reference: 7}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := batch.commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	failed := table.begin("session", 1)
+
+	last, err := failed.stage(handleEntry{handleKey: handleKey{kind: variableHandle, reference: 8}})
+	if err != nil || last != math.MaxInt32 {
+		t.Fatalf("last handle = %d, %v", last, err)
+	}
+
+	if _, err := failed.stage(handleEntry{handleKey: handleKey{kind: variableHandle, reference: 9}}); !errors.Is(err, errHandlesExhausted) {
+		t.Fatalf("exhaustion = %v", err)
+	}
+
+	if _, status := table.lookup(last); status != handleInvalid {
+		t.Fatal("failed response published a handle")
+	}
+
+	if _, status := table.lookup(old); status != handleCurrent {
+		t.Fatal("old handle lost")
+	}
+
+	next := table.begin("session", 3)
+
+	if err := failed.commit(); !errors.Is(err, errInspectionExpired) {
+		t.Fatalf("late commit = %v", err)
+	}
+
+	id, err := next.stage(handleEntry{handleKey: handleKey{kind: variableHandle, reference: 9}})
+	if err != nil || id != last {
+		t.Fatalf("retry = %d, %v", id, err)
+	}
+}
+
+func TestHandleBatchLiveLimitPreservesExistingHandles(t *testing.T) {
+	table := newHandleTable()
+	batch := table.begin("session", 1)
+	for i := 1; i <= maxLiveHandles; i++ {
+		if _, err := batch.stage(handleEntry{handleKey: handleKey{kind: frameHandle, frame: i}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := batch.commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	full := table.begin("session", 1)
+	if _, err := full.stage(handleEntry{handleKey: handleKey{kind: variableHandle, reference: 1}}); !errors.Is(err, errHandlesExhausted) {
+		t.Fatalf("live limit = %v", err)
+	}
+
+	if id, err := full.stage(handleEntry{handleKey: handleKey{kind: frameHandle, frame: maxLiveHandles}}); id != maxLiveHandles || err != nil {
+		t.Fatalf("existing handle = %d, %v", id, err)
+	}
+
+	if len(table.entries) != maxLiveHandles {
+		t.Fatal("live handles evicted")
 	}
 }

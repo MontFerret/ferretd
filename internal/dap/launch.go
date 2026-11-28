@@ -201,8 +201,8 @@ func (s *Server) rejectLaunch(attempt *launchAttempt, cause error, fields ...log
 
 	message := detail
 
-	if errors.Is(cancelled, errLaunchCancelled) {
-		message = errLaunchCancelled
+	if errors.Is(cancelled, errRequestCancelled) {
+		message = errRequestCancelled
 	}
 
 	return s.sendFailureDetails(&attempt.request, message, detail, detail, fields...)

@@ -177,6 +177,16 @@ func (m *Manager) ReplaceBreakpoints(
 	return session.replaceBreakpoints(ctx, sourceName, requests)
 }
 
+// StopSequence identifies the currently inspectable pause using its Event sequence.
+func (m *Manager) StopSequence(ctx context.Context, id SessionID) (uint64, error) {
+	session, err := m.session(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+
+	return session.stopSequence()
+}
+
 // Frames returns the current-to-caller paused frame stack.
 func (m *Manager) Frames(ctx context.Context, id SessionID) ([]apidebugger.Frame, error) {
 	session, err := m.session(ctx, id)
@@ -202,13 +212,14 @@ func (m *Manager) Variables(
 	ctx context.Context,
 	id SessionID,
 	reference apidebugger.ValueReference,
+	page apidebugger.VariablePage,
 ) ([]apidebugger.Variable, error) {
 	session, err := m.session(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 
-	return session.variables(ctx, reference)
+	return session.variables(ctx, reference, page)
 }
 
 // Evaluate evaluates an expression in one paused frame.
