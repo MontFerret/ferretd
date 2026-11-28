@@ -250,7 +250,7 @@ func TestRuntimeCancelQueuedPage(t *testing.T) {
 
 					return d.Session.Variables(ctx, ref, page)
 				}
-				f := newInspectionFixture(t, mode, true, inspectionQuery, runtime.NewArrayWith(runtime.True, runtime.False), d)
+				f := newInspectionFixture(t, mode, true, "LET results = TEST_VALUE()\nRETURN LENGTH(results) - 1", runtime.NewArrayWith(runtime.True, runtime.False), d)
 				ref := f.evaluate("results").Body.VariablesReference
 				handles := f.handlesCount()
 				page := func(start int) protocol.Request {
@@ -302,6 +302,9 @@ func TestRuntimeCancelQueuedPage(t *testing.T) {
 				if reply, ok := f.read().(*protocol.NextResponse); !ok || !reply.Success || reply.RequestSeq != next.Seq {
 					t.Fatalf("step after cancellation: %+v", reply)
 				}
+
+				readInitialDAPCompletion(t, f.testClient)
+				f.disconnect()
 			})
 		}
 	}
