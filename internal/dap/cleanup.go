@@ -88,6 +88,7 @@ func (s *Server) cleanup() error {
 		s.stateMu.Lock()
 		s.pendingLaunch = nil
 		clear(s.queuedLaunches)
+		clear(s.queuedVariables)
 		s.cleanupErr = errors.Join(result, s.rollbackErr)
 		s.stateMu.Unlock()
 	})

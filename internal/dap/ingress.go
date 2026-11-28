@@ -142,12 +142,16 @@ func (s *Server) receiveRequest(request protocol.RequestMessage, options initial
 	var cause error
 	var interrupt context.CancelCauseFunc
 	switch typed := request.(type) {
+	case *variablesRequest:
+		s.queuedVariables[typed.Seq] = false
 	case *protocol.CancelRequest:
 		if typed.Arguments != nil && typed.Arguments.RequestId != 0 {
 			if typed.Arguments.RequestId == s.activeVariables {
 				s.variablesCancelled = true
 				interrupt = s.activeCancel
 				cause = errRequestCancelled
+			} else if _, queued := s.queuedVariables[typed.Arguments.RequestId]; queued {
+				s.queuedVariables[typed.Arguments.RequestId] = true
 			} else if target := s.findLaunchLocked(typed.Arguments.RequestId); target != nil {
 				envelope.targets = []*launchAttempt{target}
 				cause = errRequestCancelled
@@ -250,6 +254,12 @@ func (s *Server) serveRequests(ctx context.Context, queue <-chan requestEnvelope
 
 			if req, ok := envelope.request.(*variablesRequest); ok {
 				s.activeVariables = req.Seq
+				s.variablesCancelled = s.queuedVariables[req.Seq]
+				delete(s.queuedVariables, req.Seq)
+
+				if s.variablesCancelled {
+					cancel(errRequestCancelled)
+				}
 			}
 
 			if target != nil && target.cause != nil {

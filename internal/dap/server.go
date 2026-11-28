@@ -72,6 +72,7 @@ type (
 		cleanupOnce    sync.Once
 		cleanupErr     error
 		// Framed ingress matches the active page until its response commits.
+		queuedVariables    map[int]bool // queued request sequence -> cancellation received before dispatch
 		activeVariables    int
 		variablesCancelled bool
 	}

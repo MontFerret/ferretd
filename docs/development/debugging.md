@@ -200,7 +200,7 @@ current window. A missing row establishes exhaustion. A read or validation
 error fails the request through the ordinary inspection path and discards
 the batch. The runtime has no separate existence check for that row.
 
-Framed ingress can cancel an active variables request by sequence. The adapter
+Framed ingress tracks queued variables requests by sequence within the bounded FIFO. Dispatch atomically transfers each request to active ownership and fails a cancelled queued page before inspecting the runtime. Ingress can interrupt an active page by the same sequence. The adapter
 orders cancellation against publication under the state lock and interrupts
 the operation outside that lock. If a host already issued UAPI references, a
 retry during that stop reuses them. The adapter only discards its own private

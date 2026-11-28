@@ -232,6 +232,84 @@ func TestRuntimePageTargetedCancel(t *testing.T) {
 	}
 }
 
+func TestRuntimeCancelQueuedPage(t *testing.T) {
+	for _, mode := range []string{"native", "wire"} {
+		for _, cancelActive := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/cancel-active=%t", mode, cancelActive), func(t *testing.T) {
+				entered, release := make(chan struct{}), make(chan struct{})
+				d := &breakpointDebugger{}
+				d.variablesFn = func(ctx context.Context, ref apidebugger.ValueReference, page apidebugger.VariablePage) ([]apidebugger.Variable, error) {
+					if page.Start == 0 {
+						close(entered)
+						select {
+						case <-release:
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+
+					return d.Session.Variables(ctx, ref, page)
+				}
+				f := newInspectionFixture(t, mode, true, "LET results = TEST_VALUE()\nRETURN LENGTH(results) - 1", runtime.NewArrayWith(runtime.True, runtime.False), d)
+				ref := f.evaluate("results").Body.VariablesReference
+				handles := f.handlesCount()
+				page := func(start int) protocol.Request {
+					return f.sendRawRequest("variables", fmt.Sprintf(`{"variablesReference":%d,"start":%d,"count":1}`, ref, start))
+				}
+				cancel := func(request protocol.Request) protocol.Request {
+					return f.sendRawRequest("cancel", fmt.Sprintf(`{"requestId":%d}`, request.Seq))
+				}
+
+				active := page(0)
+				awaitDAPSignal(t, entered)
+				queued := page(1)
+				acks := []protocol.Request{cancel(queued), cancel(queued)}
+
+				if cancelActive {
+					acks = append(acks, cancel(active))
+				}
+
+				// The next frame cannot be read until ingress has matched every preceding cancel.
+				next := f.sendRawRequest("next", fmt.Sprintf(`{"threadId":%d}`, threadID))
+				close(release)
+				readCancelled := func(req protocol.Request) {
+					t.Helper()
+
+					msg := f.read()
+					if reply, ok := msg.(*protocol.ErrorResponse); !ok || reply.RequestSeq != req.Seq || reply.Message != "cancelled" {
+						t.Fatalf("expected cancelled page %d, got %#v", req.Seq, msg)
+					}
+				}
+
+				if cancelActive {
+					readCancelled(active)
+				} else if reply, ok := f.read().(*protocol.VariablesResponse); !ok || reply.RequestSeq != active.Seq || !reply.Success || len(reply.Body.Variables) != 1 {
+					t.Fatalf("active page failed: %+v", reply)
+				}
+
+				readCancelled(queued)
+
+				if f.calls.Load() != 1 || f.handlesCount() != handles {
+					t.Fatal("abandoned page read the runtime or changed the stopped handles")
+				}
+
+				for _, request := range acks {
+					if ack, ok := f.read().(*protocol.CancelResponse); !ok || !ack.Success || ack.RequestSeq != request.Seq {
+						t.Fatalf("cancel acknowledgment for %d: %+v", request.Seq, ack)
+					}
+				}
+
+				if reply, ok := f.read().(*protocol.NextResponse); !ok || !reply.Success || reply.RequestSeq != next.Seq {
+					t.Fatalf("step after cancellation: %+v", reply)
+				}
+
+				readInitialDAPCompletion(t, f.testClient)
+				f.disconnect()
+			})
+		}
+	}
+}
+
 func TestRuntimeUnsupportedGroupsAndMalformedPages(t *testing.T) {
 	for _, mode := range []string{"native", "wire"} {
 		t.Run(mode, func(t *testing.T) {
