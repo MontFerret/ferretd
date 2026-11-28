@@ -26,7 +26,7 @@ import (
 )
 
 type testClient struct {
-	t        *testing.T
+	t        testing.TB
 	input    *io.PipeWriter
 	output   *bufio.Reader
 	cancel   context.CancelFunc
@@ -92,7 +92,7 @@ func newTestClient(t *testing.T) *testClient {
 	return newTestClientWithOptions(t, Options{})
 }
 
-func newTestClientWithOptions(t *testing.T, options Options) *testClient {
+func newTestClientWithOptions(t testing.TB, options Options) *testClient {
 	t.Helper()
 
 	runtime, err := uapi.New("test")
@@ -103,7 +103,7 @@ func newTestClientWithOptions(t *testing.T, options Options) *testClient {
 	return newTestClientWithRuntime(t, options, runtime)
 }
 
-func newTestClientWithRuntime(t *testing.T, options Options, runtime api.Runtime) *testClient {
+func newTestClientWithRuntime(t testing.TB, options Options, runtime api.Runtime) *testClient {
 	t.Helper()
 
 	serverInput, clientInput := io.Pipe()
@@ -193,6 +193,12 @@ func (c *testClient) sendRawRequest(command, arguments string) protocol.Request 
 func (c *testClient) read() protocol.Message {
 	c.t.Helper()
 
+	return c.readWithin(5 * time.Second)
+}
+
+func (c *testClient) readWithin(timeout time.Duration) protocol.Message {
+	c.t.Helper()
+
 	result := make(chan struct {
 		message protocol.Message
 		err     error
@@ -212,7 +218,7 @@ func (c *testClient) read() protocol.Message {
 		}
 
 		return got.message
-	case <-time.After(5 * time.Second):
+	case <-time.After(timeout):
 		c.t.Fatal("timed out reading DAP message")
 
 		return nil
@@ -777,10 +783,11 @@ RETURN outer(@input) + box.value`)
 	client.send(&protocol.InitializeRequest{
 		Request: initialize,
 		Arguments: protocol.InitializeRequestArguments{
-			AdapterID:       "ferretd",
-			LinesStartAt1:   false,
-			ColumnsStartAt1: false,
-			PathFormat:      "uri",
+			SupportsVariableType: true,
+			AdapterID:            "ferretd",
+			LinesStartAt1:        false,
+			ColumnsStartAt1:      false,
+			PathFormat:           "uri",
 		},
 	})
 
@@ -926,7 +933,6 @@ RETURN outer(@input) + box.value`)
 		wantIndex := 1 + offset
 		wantFrame := stackResponse.Body.StackFrames[wantIndex]
 
-		wantFrame.Id = frame.Id
 		if !reflect.DeepEqual(frame, wantFrame) {
 			t.Fatalf("paged frame = %+v, want %+v", frame, wantFrame)
 		}
@@ -955,7 +961,6 @@ RETURN outer(@input) + box.value`)
 	finalFrame := finalStackResponse.Body.StackFrames[0]
 	wantFinalFrame := stackResponse.Body.StackFrames[2]
 
-	wantFinalFrame.Id = finalFrame.Id
 	if !reflect.DeepEqual(finalFrame, wantFinalFrame) {
 		t.Fatalf("final page frame = %+v, want %+v", finalFrame, wantFinalFrame)
 	}
@@ -1759,7 +1764,7 @@ func initializeDAP(t *testing.T, client *testClient) {
 	}
 }
 
-func launchDAP(t *testing.T, client *testClient, program, root string, stopOnEntry bool) {
+func launchDAP(t testing.TB, client *testClient, program, root string, stopOnEntry bool) {
 	t.Helper()
 
 	arguments, err := json.Marshal(launchArguments{Program: program, CWD: root, StopOnEntry: stopOnEntry})
@@ -1794,7 +1799,7 @@ func completePendingDAPLaunch(t *testing.T, client *testClient) {
 	}
 }
 
-func writeDAPProgram(t *testing.T, root, content string) string {
+func writeDAPProgram(t testing.TB, root, content string) string {
 	t.Helper()
 
 	path := filepath.Join(root, "query.fql")

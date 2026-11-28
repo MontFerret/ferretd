@@ -78,9 +78,19 @@ func (s *Server) handleDebugEvent(event debug.Event) {
 
 	switch snapshot.State {
 	case debug.StateRunning:
-		s.invalidateHandles("running")
+		// A fast runtime may already be stopped and inspected before its
+		// older running notification reaches this watcher.
+		s.handles.mu.Lock()
+		older := event.Sequence < s.handles.stop
+		s.handles.mu.Unlock()
+
+		if !older {
+			s.invalidateHandles("running")
+		}
+
 		s.logger.Info().Msg("DAP execution running")
 	case debug.StateStopped:
+		s.handles.begin(event.Session, event.Sequence)
 		suppress := false
 
 		if s.initialStop != nil {

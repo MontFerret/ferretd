@@ -80,6 +80,42 @@ func TestConnectionLossAtStop(t *testing.T) {
 	}
 }
 
+func TestStopSequenceAfterConnectionLossBeforeNotification(t *testing.T) {
+	s, _, loss, watch := connectionSession(t)
+	notify := make(chan struct{})
+	s.connection = delayedConnection{lostConnection: loss, notify: notify}
+
+	if _, err := s.start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	expectConnectionEvent(t, watch, EventRunning)
+	expectConnectionEvent(t, watch, EventStopped)
+
+	stop, err := s.stopSequence()
+	if err != nil || stop == 0 {
+		t.Fatalf("healthy stop = %d, %v", stop, err)
+	}
+
+	close(loss)
+
+	stop, err = s.stopSequence()
+	if !errors.Is(err, ErrSessionNotStopped) || stop != 0 {
+		t.Fatalf("inspection after connection loss = %d, %v", stop, err)
+	}
+
+	final := expectConnectionEvent(t, watch, EventFailed)
+	if final.Failure == nil || !strings.Contains(final.Failure.Message, "application disconnected") {
+		t.Fatalf("retained failure = %+v", final.Failure)
+	}
+
+	close(notify)
+
+	if _, ok := <-watch.Events; ok {
+		t.Fatal("duplicate terminal event")
+	}
+}
+
 // A synctest bubble must join all its goroutines. Leave the healthy connection
 // open so only the terminal debug event can release the passive observer.
 func TestConnectionObserverEndsAtHealthyCompletion(t *testing.T) {

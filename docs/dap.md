@@ -176,8 +176,8 @@ pre-launch capability check: the response follows execution-start admission.
 
 ## Cancellation and shutdown
 
-The adapter advertises `supportsCancelRequest: true` for its single pending
-launch. `cancel` with the launch request's `requestId` requests cancellation during
+The adapter advertises `supportsCancelRequest: true` for a pending launch or active
+`variables` request. `cancel` with the launch request's `requestId` requests cancellation during
 preparation and configuration, including blocked pre-configuration breakpoints.
 Missing, unknown, and completed IDs are successful no-ops. No progress
 cancellation is implemented. If cancellation wins, the original launch receives
@@ -191,8 +191,10 @@ relaunch are unsupported. Non-restart termination is valid during admitted launc
 preparation. Disconnect, EOF, process cancellation, and termination interrupt
 blocked runtime calls and settle owned resources. Termination and disconnect also
 cancel every launch already queued before the control, so rollback cannot admit
-another preparation ahead of shutdown. Targeted `cancel` affects only its matching
-launch. A control received during `configurationDone` retains its acknowledgment
+another preparation ahead of shutdown. Targeted `cancel` affects only the matching operation. During an active
+page read it interrupts the host, fails the original request with `cancelled`,
+and separately acknowledges the cancel. The stopped session and earlier handles
+remain usable. A late cancel leaves a committed page intact. A control received during `configurationDone` retains its acknowledgment
 and normal launch-failure/event ordering. Cleanup is cooperative and may
 outlast acquisition cancellation; there is no fixed shutdown deadline.
 
@@ -213,7 +215,7 @@ through FQL around application functions, not inside their native Go bodies.
 
 The adapter supports source breakpoints, continue, pause, next, step-in,
 step-out, threads, stack traces, scopes, variables, frame-scoped evaluation,
-terminate, disconnect, and pending-launch cancel. Breakpoints replace all prior
+terminate, disconnect, and targeted launch or variable-request cancellation. Breakpoints replace all prior
 breakpoints for the launched source atomically and bind to Ferret's next executable location in that
 file. Replacement is supported before execution, while paused, and while running;
 an empty set clears the source's breakpoints. A failed replacement leaves the
@@ -231,7 +233,10 @@ state. Unavailable local source paths are reported the same way. Empty paths,
 remote URIs, and nonzero source references remain request errors.
 
 There is one thread named `Ferret`. Frame index zero is the current frame and
-subsequent frames are callers. Each frame exposes `Locals` and `Parameters`.
+subsequent frames are callers. The adapter advertises
+`supportsDelayedStackTraceLoading`. For deep stacks, request at most 1,000
+frames per `stackTrace` using `startFrame` and `levels`. Each page reports the
+full stack depth in `totalFrames`. Each frame exposes `Locals` and `Parameters`.
 Expandable value references and all DAP handles are valid only for the current
 paused state; running, stepping, completion, failure, or termination makes them
 stale. Handle numbers are opaque and never reused within an adapter session, so
@@ -260,6 +265,99 @@ Runtime errors stop as DAP exceptions and remain inspectable. Continuing that
 stop reports stderr output, exit code 1, and termination. Successful completion
 emits the encoded result as stdout output, exit code 0, and termination.
 Explicit termination emits termination without an exit event.
+
+## Variable inspection
+
+During `initialize`, set `supportsVariableType` to receive the runtime's type
+on variables and evaluation results. Set `supportsVariablePaging` to request
+ranges of scope bindings and runtime children. The adapter reads these options from the client.
+Both default to false.
+
+Locals and Parameters contain named bindings. The `scopes` response includes
+both child counts, including zero. Counts describe the immediate children of
+the handle. For example, a paging client can request two parameters starting
+at the third binding (framing and sequence fields omitted).
+
+```json
+{"command":"variables","arguments":{"variablesReference":7,"filter":"named","start":2,"count":2}}
+```
+
+```json
+{"body":{"variables":[
+  {"name":"@offset","value":"100","type":"Float","evaluateName":"@offset","variablesReference":0},
+  {"name":"@pageSize","value":"20","type":"Float","evaluateName":"@pageSize","variablesReference":0}
+]}}
+```
+
+An omitted filter includes all children. An indexed filter on a scope or
+binding range returns an empty array. An omitted or zero count returns all
+remaining immediate children. An offset past the end produces an empty array.
+Without the paging capability, the adapter validates explicit ranges, ignores
+valid offsets and counts, and honors the filter. A malformed request gets an
+unsuccessful response and inspection can continue.
+
+Scopes present bindings directly up to 1,000 for paging clients or 100 for
+other clients. Larger scopes expose ordinary expandable named ranges such as
+`[0–99]`. Each level has at most 100 ranges and each leaf has at most 100
+bindings. Expanding a range or revisiting a scope uses the frame's existing
+binding snapshot. Frame, scope and range handles stay stable during the stop.
+For an unchanged runtime reference the adapter also reuses its DAP handle.
+
+Native and Wire runtimes describe collections without reading children. For
+example, `Array(1000000)` can have `indexedVariables: 1000000` and
+`namedVariables: 0`. With paging enabled, this request reads 20 children and
+returns the absolute names `999980` through `999999`.
+
+```json
+{"command":"variables","arguments":{"variablesReference":42,"filter":"indexed","start":999980,"count":20}}
+```
+
+A direct view retains exact counts, including known zeros. Missing counts mean
+unknown. A zero reference identifies a scalar, empty collection, or summary.
+A summary can display a size even when its children are inaccessible. An
+unfiltered direct view orders named children before indexed children. Asking
+for all remaining children beyond the response budget produces a failure.
+
+With paging enabled, indexed counts above 2,147,483,647 and named counts above
+1,000 use virtual navigation. Without paging, collections above 100 children
+use virtual navigation. For example, expanding a million-element array can
+list `[0–9999]` through `[990000–999999]`. Expanding the last range lists
+smaller ranges. Only opening a leaf reads source values. Actual named children
+keep their exact keys, including numeric-looking keys.
+
+Without paging, an expandable collection exposes separate **Named** and
+**Indexed** groups whenever both kinds may be present, even for small
+collections. If either count is explicitly zero, expansion goes straight to
+the other kind's rows, ranges, or continuations. Paging clients see mixed
+groups when counts are unknown or exceed the direct-view limits. Listing
+groups reads no runtime children. Opening an unsupported group fails, and
+its sibling remains available. Group and range counts describe their immediate
+rows.
+
+Unknown-size views return up to 100 source children and can include a next
+node such as `[100…]`. A final full chunk may lead to an empty continuation.
+When a client requests just that node, the adapter reads the last row of the
+current chunk to establish that the chunk is full. If that row fails inspection
+(for example, its property name contains invalid UTF-8), the request fails.
+Later source rows may exist even though the adapter cannot offer the next node.
+Existing handles and independently addressable rows remain usable at this stop.
+Filters select the represented kind and offsets address rows within that handle.
+
+**Editorium migration.** Advertise paging at initialization. Carry optional
+counts through scope, variable, hover, and watch responses. Request indexed
+pages on demand, follow virtual handles, and keep absent counts distinct from
+zero. JetBrains can use an unknown remainder when offering further children.
+VS Code can use its standard DAP tree. Keep the stop identity with each pending
+request and discard results for obsolete nodes. External runtime hosts must
+support Wire handshake revision `v2` (Wire `v1.0.0-alpha.6`).
+
+The adapter limits inspection responses to 1,000 items and 4 MiB of encoded
+JSON, including error responses. Errors too large to send are reported with
+a short size-limit message. The adapter can retain 65,536 live handles per
+stop. A request exceeding a limit fails as a whole. The adapter preserves the
+exact names of returned children and supplies `evaluateName` only for a binding
+it can express directly. Ordinary expansion does not use the deferred-evaluation
+hint.
 
 ## Source coordinates
 

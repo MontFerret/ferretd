@@ -176,6 +176,46 @@ adapter consumes Universal debugger frames, variables, values, source locations,
 and value references directly. It derives frame indexes from Universal frame
 ordering and projects session-scoped breakpoint and value references into DAP
 integer handles.
+
+Inspection uses the debug Session's existing lifecycle event sequence to identify
+a stop. Frame indexes, (frame, scope kind) pairs, runtime references, and
+absolute binding ranges have reverse DAP handle lookups. The first scopes request
+detaches the frame's bindings. Later scope requests and range expansions reuse
+that snapshot. Range nodes share its storage and are allocated only when their
+parent is listed. Scope counts refer to the immediate view, including range
+nodes. Runtime reads use the canonical UAPI `VariablePage`
+through the debug manager and its stopped-session command lock. Each runtime
+handle fixes its immediate presentation when issued. Ranges and continuations
+retain a reference, kind and signed 64-bit source interval. They share only
+partition arithmetic with the detached scope view. Core owns safe access and
+stop-scoped reference identity. Wire revision v2 carries the same requests,
+presence-aware counts and portable inspection errors.
+
+For non-paging clients, a runtime reference with two potentially present child
+kinds gets separate Named and Indexed groups at handle creation. Counts alone
+cannot establish readability. Listing the groups uses only retained metadata,
+and each group reads its own source kind on expansion. For an unknown-size
+view, requesting only the continuation slot reads one row at the end of the
+current window. A missing row establishes exhaustion. A read or validation
+error fails the request through the ordinary inspection path and discards
+the batch. The runtime has no separate existence check for that row.
+
+Framed ingress can cancel an active variables request by sequence. The adapter
+orders cancellation against publication under the state lock and interrupts
+the operation outside that lock. If a host already issued UAPI references, a
+retry during that stop reuses them. The adapter only discards its own private
+batch. A targeted page cancellation keeps the session stopped.
+
+A response stages only new mappings. Runtime reads take place outside the
+adapter event and handle locks. Inspection successes and failures share the
+same encoded JSON limit. At the ordered write, the adapter checks cancellation,
+ownership, recorded watch failure and the authoritative stopped sequence before
+publishing the batch. The stop check observes the retained Wire connection
+outcome even when the connection observer has yet to run. A failed read,
+conversion or publication leaves all prior mappings usable within their stop.
+A write failure after publication follows normal transport shutdown. Running
+watch events older than the mapped stop cannot invalidate its handles.
+
 Current handle payloads are invalidated whenever execution runs, steps,
 completes, fails, terminates, or the adapter cleans up. The allocator remains
 monotonic for the adapter session and never recycles an integer, so a stale
@@ -281,6 +321,9 @@ behavior, framing, and cleanup. The DAP live-breakpoint test composition fixture
 registers one channel-controlled native host function to gate actual execution;
 all adapter operations still use the Universal API. Native imports for this
 fixture are confined to runtime construction and host-function registration.
+Runtime inspection tests also register native collections and debugger-safe
+providers to measure child reads and exercise the same values on a Wire host.
+The process test constructs the external host through UAPI.
 
 Concurrency tests should use deterministic debugger hooks or events rather than
 sleeps. Performance-sensitive changes should examine debug Session creation,

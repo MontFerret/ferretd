@@ -140,12 +140,17 @@ func (s *Server) receiveRequest(request protocol.RequestMessage, options initial
 	}
 
 	var cause error
+	var interrupt context.CancelCauseFunc
 	switch typed := request.(type) {
 	case *protocol.CancelRequest:
 		if typed.Arguments != nil && typed.Arguments.RequestId != 0 {
-			if target := s.findLaunchLocked(typed.Arguments.RequestId); target != nil {
+			if typed.Arguments.RequestId == s.activeVariables {
+				s.variablesCancelled = true
+				interrupt = s.activeCancel
+				cause = errRequestCancelled
+			} else if target := s.findLaunchLocked(typed.Arguments.RequestId); target != nil {
 				envelope.targets = []*launchAttempt{target}
-				cause = errLaunchCancelled
+				cause = errRequestCancelled
 			}
 		}
 	case *protocol.TerminateRequest:
@@ -159,8 +164,6 @@ func (s *Server) receiveRequest(request protocol.RequestMessage, options initial
 			cause = errLaunchDisconnected
 		}
 	}
-
-	var interrupt context.CancelCauseFunc
 
 	if cause != nil {
 		for _, target := range envelope.targets {
@@ -245,6 +248,10 @@ func (s *Server) serveRequests(ctx context.Context, queue <-chan requestEnvelope
 			s.activeLaunch = target
 			s.activeCancel = cancel
 
+			if req, ok := envelope.request.(*variablesRequest); ok {
+				s.activeVariables = req.Seq
+			}
+
 			if target != nil && target.cause != nil {
 				switch envelope.request.(type) {
 				case *protocol.TerminateRequest, *protocol.DisconnectRequest, *protocol.CancelRequest:
@@ -258,6 +265,8 @@ func (s *Server) serveRequests(ctx context.Context, queue <-chan requestEnvelope
 			cancel(nil)
 			s.stateMu.Lock()
 			s.activeCancel = nil
+			s.activeVariables = 0
+			s.variablesCancelled = false
 			s.activeLaunch = nil
 			disconnected := s.disconnected
 			s.stateMu.Unlock()

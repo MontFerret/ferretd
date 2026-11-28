@@ -253,7 +253,7 @@ func TestPauseAndVariablesReceiveRequestContext(t *testing.T) {
 
 	waitForState(t, subscription, StateStopped)
 
-	if _, err := fixture.manager.Variables(ctx, created.ID, 1); err != nil {
+	if _, err := fixture.manager.Variables(ctx, created.ID, 1, apidebugger.VariablePage{}); err != nil {
 		t.Fatal(err)
 	}
 

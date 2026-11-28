@@ -108,7 +108,7 @@ RETURN [value, result]`))
 
 				reference = value.Reference
 
-				children, err := session.Variables(t.Context(), reference)
+				children, err := session.Variables(t.Context(), reference, apidebugger.VariablePage{})
 				if err != nil || len(children) != 2 {
 					t.Fatalf("children=%+v err=%v", children, err)
 				}
@@ -137,7 +137,7 @@ RETURN [value, result]`))
 			}
 
 			if reference.Valid() {
-				if _, err := session.Variables(t.Context(), reference); err == nil {
+				if _, err := session.Variables(t.Context(), reference, apidebugger.VariablePage{}); err == nil {
 					t.Fatal("resumed session accepted a stale value reference")
 				}
 			}

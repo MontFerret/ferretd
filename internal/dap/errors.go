@@ -5,7 +5,7 @@ import "errors"
 var (
 	errAdapterClosing     = errors.New("DAP adapter closing")
 	errRequestOverload    = errors.New("DAP request queue overloaded")
-	errLaunchCancelled    = errors.New("cancelled")
+	errRequestCancelled   = errors.New("cancelled")
 	errLaunchTerminated   = errors.New("launch terminated before configurationDone")
 	errLaunchDisconnected = errors.New("launch disconnected before configurationDone")
 

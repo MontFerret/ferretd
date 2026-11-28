@@ -9,6 +9,7 @@ import (
 
 	protocol "github.com/google/go-dap"
 
+	"github.com/MontFerret/api"
 	apidebugger "github.com/MontFerret/api/debugger"
 	"github.com/MontFerret/ferret/v2/uapi"
 	"github.com/MontFerret/ferretd/internal/debug"
@@ -86,13 +87,19 @@ func TestDAPWireLossOvertakesSuppressedEntry(t *testing.T) {
 	readWireFailure(t, client)
 }
 
-func wireDebugClient(t *testing.T, dbg *breakpointDebugger) (*testClient, func()) {
+func wireDebugClient(t testing.TB, dbg *breakpointDebugger) (*testClient, func()) {
 	t.Helper()
 
 	host, err := uapi.New("test")
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	return wireDebugClientWithHost(t, dbg, host)
+}
+
+func wireDebugClientWithHost(t testing.TB, dbg *breakpointDebugger, host api.Runtime) (*testClient, func()) {
+	t.Helper()
 
 	t.Cleanup(func() {
 		if err := host.Close(); err != nil {

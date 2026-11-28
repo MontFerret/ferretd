@@ -71,6 +71,9 @@ type (
 		wake           chan struct{}
 		cleanupOnce    sync.Once
 		cleanupErr     error
+		// Framed ingress matches the active page until its response commits.
+		activeVariables    int
+		variablesCancelled bool
 	}
 
 	ownedSession struct {
@@ -119,7 +122,7 @@ func (s *Server) dispatch(
 		return s.handleStackTrace(ctx, typed)
 	case *protocol.ScopesRequest:
 		return s.handleScopes(ctx, typed)
-	case *protocol.VariablesRequest:
+	case *variablesRequest:
 		return s.handleVariables(ctx, typed)
 	case *protocol.EvaluateRequest:
 		return s.handleEvaluate(ctx, typed)
@@ -169,7 +172,7 @@ func (s *Server) send(
 		typed.GetRequest().Type = "request"
 	}
 
-	if err := protocol.WriteProtocolMessage(s.writer, message); err != nil {
+	if err := writeProtocolMessage(s.writer, message); err != nil {
 		failure := fmt.Errorf("write DAP message: %w", err)
 		s.stop(failure)
 
@@ -203,6 +206,10 @@ func (s *Server) sendFailureDetails(
 	diagnosticErr error,
 	enrichers ...logEnricher,
 ) error {
+	if request.Command == "variables" && s.finishVariables(request.Seq) {
+		requestErr, details, diagnosticErr = errRequestCancelled, errRequestCancelled, errRequestCancelled
+	}
+
 	s.logRequestFailure(request, diagnosticErr, enrichers...)
 	message := requestErr.Error()
 
