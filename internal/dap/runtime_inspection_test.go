@@ -703,6 +703,131 @@ func TestRuntimeMixedDirectFilters(t *testing.T) {
 	}
 }
 
+func TestNonPagingMixedRuntimeGroups(t *testing.T) {
+	for _, mode := range []string{"native", "wire"} {
+		for _, unsupported := range []string{"named", "indexed", "none"} {
+			t.Run(mode+"/unsupported="+unsupported, func(t *testing.T) {
+				p := &inspectionProvider{Value: runtime.True, info: runtime.DebugChildrenInfo{
+					Named:   runtime.DebugChildView{Known: true, Count: 2, Readable: unsupported != "named"},
+					Indexed: runtime.DebugChildView{Known: true, Count: 10, Readable: unsupported != "indexed"},
+				}}
+				p.child = func(_ context.Context, k apidebugger.VariableFilter, i int64) (string, runtime.Value, bool, error) {
+					return fmt.Sprintf("key.%d", i), runtime.String(k), true, nil
+				}
+				f := newInspectionFixture(t, mode, false, inspectionQuery, p, &breakpointDebugger{})
+				defer f.disconnect()
+
+				root := f.evaluate("results").Body
+				assertRuntimeCounts(t, root.Named, root.Indexed, 1, 1)
+
+				groups := f.page(root.VariablesReference, "", 0, 0)
+				if len(groups) != 2 || groups[0].Name != "Named" || groups[1].Name != "Indexed" {
+					t.Fatalf("mixed groups = %+v", groups)
+				}
+
+				assertRuntimeCounts(t, groups[0].Named, groups[0].Indexed, 2, 0)
+				assertRuntimeCounts(t, groups[1].Named, groups[1].Indexed, 0, 10)
+
+				var unsupportedRef int
+				for _, group := range groups {
+					kind := strings.ToLower(group.Name)
+					if kind == unsupported {
+						unsupportedRef = group.VariablesReference
+					}
+
+					again := f.page(root.VariablesReference, kind, 7, 1)
+					if len(again) != 1 || group.VariablesReference <= 0 || again[0].VariablesReference != group.VariablesReference {
+						t.Fatalf("%s group handle changed: %+v, %+v", kind, group, again)
+					}
+				}
+
+				if f.calls.Load() != 0 || p.reads.Load() != 0 {
+					t.Fatalf("listing groups made %d hosted calls and %d child reads", f.calls.Load(), p.reads.Load())
+				}
+
+				if unsupportedRef != 0 {
+					req := f.sendRawRequest("variables", fmt.Sprintf(`{"variablesReference":%d}`, unsupportedRef))
+
+					msg, ok := f.read().(*protocol.ErrorResponse)
+					if !ok || msg.Success || msg.RequestSeq != req.Seq || msg.Message == "" {
+						t.Fatalf("expanding unsupported %s group: %+v", unsupported, msg)
+					}
+				}
+
+				for _, group := range groups {
+					kind := strings.ToLower(group.Name)
+					if kind == unsupported {
+						continue
+					}
+
+					rows := f.page(group.VariablesReference, "", 7, 1)
+
+					want := *group.Named + *group.Indexed
+					if len(rows) != want || f.last.Load() != (apidebugger.VariablePage{Filter: apidebugger.VariableFilter(kind), Count: int64(want)}) {
+						t.Fatalf("%s group returned %d rows, hosted page %+v", kind, len(rows), f.last.Load())
+					}
+
+					for i, row := range rows {
+						name := strconv.Itoa(i)
+
+						if kind == "named" {
+							name = "key." + name
+						}
+
+						if row.Name != name || row.Value != strconv.Quote(kind) {
+							t.Fatalf("%s row %d = %+v", kind, i, row)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestNonPagingSingleKindRuntimeViews(t *testing.T) {
+	object := runtime.NewObject()
+	object.SetString("key", runtime.True)
+
+	for _, mode := range []string{"native", "wire"} {
+		for _, tc := range []struct {
+			child, absent  string
+			value          runtime.Value
+			named, indexed int
+		}{
+			{"key", "indexed", object, 1, 0},
+			{"0", "named", runtime.NewArrayWith(runtime.True), 0, 1},
+		} {
+			t.Run(mode+"/"+tc.child, func(t *testing.T) {
+				f := newInspectionFixture(t, mode, false, inspectionQuery, tc.value, &breakpointDebugger{})
+				defer f.disconnect()
+
+				root := f.evaluate("results").Body
+				assertRuntimeCounts(t, root.Named, root.Indexed, tc.named, tc.indexed)
+
+				if rows := f.page(root.VariablesReference, tc.absent, 0, 0); len(rows) != 0 || f.calls.Load() != 0 {
+					t.Fatalf("absent %s view: %+v, %d calls", tc.absent, rows, f.calls.Load())
+				}
+
+				if rows := f.page(root.VariablesReference, "", 0, 0); len(rows) != 1 || rows[0].Name != tc.child || rows[0].VariablesReference != 0 {
+					t.Fatalf("expected direct child %q, got %+v", tc.child, rows)
+				}
+			})
+		}
+	}
+}
+
+func assertRuntimeCounts(t *testing.T, named, indexed *int, wantNamed, wantIndexed int) {
+	t.Helper()
+
+	if named == nil || indexed == nil {
+		t.Fatalf("missing named or indexed count, want (%d, %d)", wantNamed, wantIndexed)
+	}
+
+	if *named != wantNamed || *indexed != wantIndexed {
+		t.Fatalf("named and indexed counts = (%d, %d), want (%d, %d)", *named, *indexed, wantNamed, wantIndexed)
+	}
+}
+
 func TestCancelReachesChildReadAndLeavesRetryAlone(t *testing.T) {
 	for _, mode := range []string{"native", "wire"} {
 		t.Run(mode, func(t *testing.T) {
@@ -814,5 +939,55 @@ func TestUnknownFullPageEndsAtEmptyContinuation(t *testing.T) {
 	})
 	if !errors.Is(err, errInspectionText) {
 		t.Fatalf("malformed continuation proof: %v", err)
+	}
+}
+
+func TestRuntimeMalformedContinuationKeepsStopInspectable(t *testing.T) {
+	for _, mode := range []string{"native", "wire"} {
+		t.Run(mode, func(t *testing.T) {
+			p := &inspectionProvider{Value: runtime.True, info: runtime.DebugChildrenInfo{
+				Named: runtime.DebugChildView{Readable: true}, Indexed: runtime.DebugChildView{Known: true},
+			}}
+			child := runtime.NewArrayWith(runtime.Int(42))
+			p.child = func(_ context.Context, _ apidebugger.VariableFilter, i int64) (string, runtime.Value, bool, error) {
+				switch i {
+				case 0:
+					return "first", child, true, nil
+				case 99:
+					return "\xff", child, true, nil
+				default:
+					return fmt.Sprintf("key.%d", i), runtime.Int(i), i < 102, nil
+				}
+			}
+			f := newInspectionFixture(t, mode, true, inspectionQuery, p, &breakpointDebugger{})
+			defer f.disconnect()
+			ref := f.evaluate("results").Body.VariablesReference
+
+			first := f.page(ref, "", 0, 1)
+			if len(first) != 1 || first[0].VariablesReference == 0 {
+				t.Fatalf("expected an expandable child: %+v", first)
+			}
+
+			handles, calls, reads := f.handlesCount(), f.calls.Load(), p.reads.Load()
+			req := f.sendRawRequest("variables", fmt.Sprintf(`{"variablesReference":%d,"start":100,"count":1}`, ref))
+
+			msg, ok := f.read().(*protocol.ErrorResponse)
+			if !ok || msg.Success || msg.RequestSeq != req.Seq || msg.Message == "" {
+				t.Fatalf("malformed proof response = %+v", msg)
+			}
+
+			want := apidebugger.VariablePage{Filter: apidebugger.VariableFilterNamed, Start: 99, Count: 1}
+			if f.last.Load() != want || f.calls.Load() != calls+1 || p.reads.Load() != reads+1 || f.handlesCount() != handles {
+				t.Fatalf("proof page %+v, calls %d, reads %d, handles %d", f.last.Load(), f.calls.Load()-calls, p.reads.Load()-reads, f.handlesCount())
+			}
+
+			if rows := f.page(first[0].VariablesReference, "", 0, 0); len(rows) != 1 || rows[0].Value != "42" {
+				t.Fatalf("previous child handle: %+v", rows)
+			}
+
+			if rows := f.page(ref, "named", 98, 1); len(rows) != 1 || rows[0].Name != "key.98" {
+				t.Fatalf("previous root handle: %+v", rows)
+			}
+		})
 	}
 }

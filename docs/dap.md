@@ -325,12 +325,23 @@ list `[0–9999]` through `[990000–999999]`. Expanding the last range lists
 smaller ranges. Only opening a leaf reads source values. Actual named children
 keep their exact keys, including numeric-looking keys.
 
-Mixed collections that need virtual navigation expose separate **Named** and
-**Indexed** groups. Group and range counts describe their immediate rows.
+Without paging, an expandable collection exposes separate **Named** and
+**Indexed** groups whenever both kinds may be present, even for small
+collections. If either count is explicitly zero, expansion goes straight to
+the other kind's rows, ranges, or continuations. Paging clients see mixed
+groups when counts are unknown or exceed the direct-view limits. Listing
+groups reads no runtime children. Opening an unsupported group fails, and
+its sibling remains available. Group and range counts describe their immediate
+rows.
+
 Unknown-size views return up to 100 source children and can include a next
 node such as `[100…]`. A final full chunk may lead to an empty continuation.
-Filters select the represented kind and offsets address rows within that
-handle. A runtime can reject one view while another remains accessible.
+When a client requests just that node, the adapter reads the last row of the
+current chunk to establish that the chunk is full. If that row fails inspection
+(for example, its property name contains invalid UTF-8), the request fails.
+Later source rows may exist even though the adapter cannot offer the next node.
+Existing handles and independently addressable rows remain usable at this stop.
+Filters select the represented kind and offsets address rows within that handle.
 
 **Editorium migration.** Advertise paging at initialization. Carry optional
 counts through scope, variable, hover, and watch responses. Request indexed

@@ -191,6 +191,15 @@ partition arithmetic with the detached scope view. Core owns safe access and
 stop-scoped reference identity. Wire revision v2 carries the same requests,
 presence-aware counts and portable inspection errors.
 
+For non-paging clients, a runtime reference with two potentially present child
+kinds gets separate Named and Indexed groups at handle creation. Counts alone
+cannot establish readability. Listing the groups uses only retained metadata,
+and each group reads its own source kind on expansion. For an unknown-size
+view, requesting only the continuation slot reads one row at the end of the
+current window. A missing row establishes exhaustion. A read or validation
+error fails the request through the ordinary inspection path and discards
+the batch. The runtime has no separate existence check for that row.
+
 Framed ingress can cancel an active variables request by sequence. The adapter
 orders cancellation against publication under the state lock and interrupts
 the operation outside that lock. If a host already issued UAPI references, a

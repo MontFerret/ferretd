@@ -34,14 +34,14 @@ var (
 )
 
 func newRuntimeEntry(key handleKey, named, indexed int64, paging bool) handleEntry {
-	v := runtimeView{named: named, indexed: indexed}
-	entry := handleEntry{handleKey: key, runtime: v}
-	// Each count is individually bounded before summing.
-	if named >= 0 && named <= maxInspectionItems && indexed >= 0 && indexed <= math.MaxInt32 &&
-		(paging || named+indexed <= scopeFanout) {
+	entry := handleEntry{handleKey: key, runtime: runtimeView{named: named, indexed: indexed}}
+
+	if paging && named >= 0 && named <= maxInspectionItems && indexed >= 0 && indexed <= math.MaxInt32 {
 		return entry
 	}
 
+	// Either kind may be unreadable even when its count is known.
+	// Separate groups let a client discover each kind without a combined read.
 	if named != 0 && indexed != 0 {
 		entry.runtime.grouped = true
 
