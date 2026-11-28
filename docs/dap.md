@@ -176,7 +176,7 @@ pre-launch capability check: the response follows execution-start admission.
 
 ## Cancellation and shutdown
 
-The adapter advertises `supportsCancelRequest: true` for a pending launch or active
+The adapter advertises `supportsCancelRequest: true` for a pending launch or outstanding
 `variables` request. `cancel` with the launch request's `requestId` requests cancellation during
 preparation and configuration, including blocked pre-configuration breakpoints.
 Missing, unknown, and completed IDs are successful no-ops. No progress
@@ -191,8 +191,8 @@ relaunch are unsupported. Non-restart termination is valid during admitted launc
 preparation. Disconnect, EOF, process cancellation, and termination interrupt
 blocked runtime calls and settle owned resources. Termination and disconnect also
 cancel every launch already queued before the control, so rollback cannot admit
-another preparation ahead of shutdown. Targeted `cancel` affects only the matching operation. During an active
-page read it interrupts the host, fails the original request with `cancelled`,
+another preparation ahead of shutdown. Targeted `cancel` affects only the matching operation. A queued page receives one unsuccessful response with `message: "cancelled"` before any host read or handle allocation. During an active
+page read cancellation interrupts the host, fails the original request with `cancelled`,
 and separately acknowledges the cancel. The stopped session and earlier handles
 remain usable. A late cancel leaves a committed page intact. A control received during `configurationDone` retains its acknowledgment
 and normal launch-failure/event ordering. Cleanup is cooperative and may

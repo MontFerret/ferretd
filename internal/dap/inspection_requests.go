@@ -262,6 +262,10 @@ func (s *Server) handleScopes(ctx context.Context, request *protocol.ScopesReque
 }
 
 func (s *Server) handleVariables(ctx context.Context, request *variablesRequest) error {
+	if errors.Is(context.Cause(ctx), errRequestCancelled) {
+		return s.sendFailure(request.GetRequest(), errRequestCancelled)
+	}
+
 	page, err := request.selection(s.client.variablePaging)
 	fields := func(event *zerolog.Event) { event.Int32("variables_reference", page.reference) }
 	s.traceRequest(request.GetRequest(), fields)
