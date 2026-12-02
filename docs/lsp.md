@@ -5,16 +5,13 @@ stdout. It provides Ferret compiler diagnostics, document symbols, hover,
 definition, document-local references, completion, signature help, full
 semantic tokens, and full-document formatting. It never executes documents.
 
-Build the server:
+The official Ferret editor integrations bundle the server. For a custom
+client, [download `ferretd`](../README.md#use-it-standalone) or
+[build it from source](development/release.md#local-build-and-validation).
+Configure the client to launch:
 
 ```sh
-make build
-```
-
-Configure an editor language client to launch:
-
-```sh
-/absolute/path/to/ferretd/bin/ferretd lsp
+/absolute/path/to/ferretd lsp
 ```
 
 The client should associate the server with `.fql` files and send
@@ -55,7 +52,7 @@ selector similarly to:
 
 ```ts
 const serverOptions = {
-  command: "/absolute/path/to/ferretd/bin/ferretd",
+  command: "/absolute/path/to/ferretd",
   args: ["lsp"],
 };
 

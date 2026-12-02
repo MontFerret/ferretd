@@ -25,6 +25,12 @@ The pinned values in these files are authoritative.
 
 ## Local build and validation
 
+Install the Go version required by [go.mod](../../go.mod), then run:
+
+```sh
+make build
+```
+
 The broad build target runs vet, repository lint, Go tests, and compilation. It
 therefore requires the normal Go toolchain plus the lint tools installed by the
 repository tooling target. Compilation writes the `ferretd` binary below
@@ -126,7 +132,8 @@ wire diff independently from formatting churn.
 
 Development builds derive their default version from Git using
 `scripts/versions.sh`. A dirty worktree is reflected in that value. The Makefile
-allows an explicit version override for local or release-oriented builds.
+allows an explicit version override for local or release-oriented builds, for
+example `make build VERSION=v0.1.0`.
 
 GoReleaser injects the tag-derived version directly into the same `main.version`
 linker variable. Version output and linker configuration therefore form one
@@ -139,6 +146,8 @@ The script requires a `v`-prefixed SemVer value and a clean tracked worktree,
 creates the Git tag, and pushes that tag to `origin`. Creating or pushing a tag
 is an external release action, not a validation step; run it only when a release
 has been explicitly authorized and all preconditions have been checked.
+
+For example, `make release v0.1.0` tags and pushes that version.
 
 The script does not build artifacts locally or publish a final GitHub release.
 Pushing a matching tag triggers the release workflow.
