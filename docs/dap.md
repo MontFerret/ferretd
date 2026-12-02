@@ -13,7 +13,7 @@ Standalone DAP accepts the same startup definitions as `ferretd serve`:
 ferretd dap --runtime-config /absolute/path/runtimes.json
 ```
 
-See the [runtime configuration example](../README.md#runtime-definitions-and-discovery)
+See the [runtime configuration example](runtimes.md#configure-a-runtime)
 for the JSON schema. The implicit built-in `local` runtime is the default when
 the flag or `defaultRuntime` is omitted. Additional Wire definitions and Wire defaults are accepted after strict
 configuration validation. Startup and initialization never connect to or probe
