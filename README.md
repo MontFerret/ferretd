@@ -56,6 +56,9 @@ notes before publishing it manually.
 
 ## Test
 
+Use the [local verification guide](docs/development/engineering.md#verification) to choose checks and
+[REVIEW.md](REVIEW.md) to review and report the change.
+
 ```sh
 make test
 make lint
