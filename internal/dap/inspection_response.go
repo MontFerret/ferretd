@@ -9,18 +9,14 @@ import (
 	"github.com/MontFerret/ferretd/internal/debug"
 )
 
-// Inspect against the domain's current stop even if its watch is still
-// delivering earlier events. Runtime work always follows outside eventMu.
+// Capture the current stop while ordering handle allocation against events.
+// The remote reader delivers replies independently of DAP event dispatch.
 func (s *Server) beginInspection(ctx context.Context, id debug.SessionID) (handleBatch, error) {
-	stop, err := s.backend.stopSequence(ctx, id)
-	if err != nil {
-		return handleBatch{}, err
-	}
-
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
 
-	if err := s.backend.checkStop(ctx, id, stop); err != nil {
+	stop, err := s.backend.stopSequence(ctx, id)
+	if err != nil {
 		return handleBatch{}, err
 	}
 
