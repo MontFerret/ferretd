@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/MontFerret/api/debugger"
 
@@ -145,7 +147,9 @@ func TestDaemonDebuggerCancellationAndHostLoss(t *testing.T) {
 
 	waitDebuggerFixture(ctx, t, acquired.Done())
 
-	if err := acquired.Close(ctx); !errors.Is(err, client.ErrDebugCleanup) {
+	// A graceful Wire shutdown can settle the logical connection before
+	// ferretd's cleanup attempt, so the release outcome may already be clean.
+	if err := acquired.Close(ctx); err != nil && !errors.Is(err, client.ErrDebugCleanup) {
 		t.Fatalf("lost host cleanup = %v", err)
 	}
 
@@ -235,5 +239,55 @@ func TestDAPWireHostLossEventOrder(t *testing.T) {
 			adapter.send("disconnect", map[string]any{})
 			adapter.response("disconnect", true)
 		})
+	}
+}
+
+func TestDaemonDebugCloseRetainsCleanupFailure(t *testing.T) {
+	var planCloses atomic.Int32
+	host := newWireFixture(t, 41, wireserver.WithUnaryInterceptors(func(ctx context.Context, request any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+		response, err := next(ctx, request)
+		if _, ok := request.(*wirev1.ClosePlanRequest); ok && err == nil {
+			planCloses.Add(1)
+
+			return nil, status.Error(codes.Internal, "injected plan close failure")
+		}
+
+		return response, err
+	}))
+	config := runtimes.Config{Runtimes: []runtimes.DefinitionConfig{{
+		Name: "application", Provider: runtimes.ProviderWire, Endpoint: host.endpoint, Insecure: true,
+	}}}
+	fixture := newDaemonFixture(t, config)
+	root := t.TempDir()
+	writeSourceFile(t, root, "query.fql", "RETURN TASK3_APPLICATION_VALUE()")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	registration, err := fixture.connection.Workspaces().Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	acquired, err := fixture.connection.Debug().Acquire(ctx, client.AcquireDebugRequest{
+		WorkspaceID: registration.ID, RelativePath: "query.fql", RuntimeName: "application",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parent := acquired.Info().ExecutionSessionID
+	for range 2 {
+		if err := acquired.Close(ctx); !errors.Is(err, client.ErrDebugCleanup) || !strings.Contains(err.Error(), "injected plan close failure") {
+			t.Fatalf("close = %v", err)
+		}
+	}
+
+	if count := planCloses.Load(); count != 2 {
+		t.Fatalf("expected two one-time Plan close attempts, got %d", count)
+	}
+
+	if _, err := fixture.connection.Executions().GetSession(ctx, parent); !errors.Is(err, client.ErrSessionNotFound) {
+		t.Fatalf("execution session survived cleanup failure: %v", err)
 	}
 }
