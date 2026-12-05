@@ -70,7 +70,7 @@ func TestDAPSelectionValidationBeforePreparation(t *testing.T) {
 				t.Fatalf("invalid launch = %#v", response)
 			}
 
-			workspaces, err := client.server.workspaces.List(t.Context())
+			workspaces, err := client.server.backend.(*localBackend).workspaces.List(t.Context())
 			if err != nil || len(workspaces) != 0 {
 				t.Fatalf("failed launch retained workspaces: %v, %v", workspaces, err)
 			}

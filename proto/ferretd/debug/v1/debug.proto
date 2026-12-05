@@ -2,14 +2,298 @@ syntax = "proto3";
 
 package ferretd.debug.v1;
 
+import "ferretd/execution/v1/execution.proto";
+import "ferretd/workspace/v1/workspace.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
 option go_package = "github.com/MontFerret/ferretd/gen/ferretd/debug/v1;debugv1";
 
 service DebugService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Control(stream ControlRequest) returns (stream ControlResponse);
 }
 
 message GetCapabilitiesRequest {}
 
 message GetCapabilitiesResponse {
+  // Service capability, independent of the selected runtime.
   bool supports_breakpoints = 1;
+}
+
+// The stream owns exactly one acquisition. Request IDs increase strictly for
+// operations. Cancel is an unacknowledged control targeting an earlier ID.
+message ControlRequest {
+  uint64 request_id = 1;
+  oneof operation {
+    Acquire acquire = 2;
+    google.protobuf.Empty start = 3;
+    google.protobuf.Empty resume = 4;
+    google.protobuf.Empty pause = 5;
+    google.protobuf.Empty step_in = 6;
+    google.protobuf.Empty step_over = 7;
+    google.protobuf.Empty step_out = 8;
+    ReplaceBreakpoints replace_breakpoints = 9;
+    google.protobuf.Empty stop_sequence = 10;
+    Inspect frames = 11;
+    FrameOperation scopes = 12;
+    VariableOperation variables = 13;
+    Evaluate evaluate = 14;
+    google.protobuf.Empty terminate = 15;
+    google.protobuf.Empty release = 16;
+    Cancel cancel = 17;
+  }
+}
+
+message ControlResponse {
+  oneof payload {
+    Reply reply = 1;
+    Event event = 2;
+  }
+}
+
+message Reply {
+  uint64 request_id = 1;
+  oneof result {
+    Acquisition acquired = 2;
+    google.protobuf.Empty accepted = 3;
+    Breakpoints breakpoints = 4;
+    StopSequence stop_sequence = 5;
+    Frames frames = 6;
+    Scopes scopes = 7;
+    Variables variables = 8;
+    Value evaluated = 9;
+    Failure failure = 10;
+  }
+}
+
+message Acquire {
+  ferretd.workspace.v1.WorkspaceId workspace_id = 1;
+  string relative_path = 2;
+  string runtime_name = 3;
+  google.protobuf.Struct parameters = 4;
+  ferretd.execution.v1.ExecutionOptions options = 5;
+}
+
+message Acquisition {
+  string debug_session_id = 1;
+  ferretd.execution.v1.SessionId execution_session_id = 2;
+  string runtime_name = 3;
+  ferretd.execution.v1.SourceSnapshot source = 4;
+  // Exact source bytes, including invalid UTF-8.
+  bytes text = 5;
+  ferretd.execution.v1.ExecutionOptions options = 6;
+}
+
+message Cancel {
+  uint64 request_id = 1;
+}
+
+message StopSequence {
+  uint64 sequence = 1;
+}
+
+message Inspect {
+  uint64 stop_sequence = 1;
+}
+
+message FrameOperation {
+  uint64 stop_sequence = 1;
+  // Index into the current Universal debugger frame list.
+  int64 frame_index = 2;
+}
+
+message VariableOperation {
+  uint64 stop_sequence = 1;
+  int64 reference = 2;
+  VariablePage page = 3;
+}
+
+message Evaluate {
+  uint64 stop_sequence = 1;
+  int64 frame_index = 2;
+  string expression = 3;
+}
+
+enum VariableFilter {
+  VARIABLE_FILTER_UNSPECIFIED = 0;
+  VARIABLE_FILTER_ALL = 1;
+  VARIABLE_FILTER_NAMED = 2;
+  VARIABLE_FILTER_INDEXED = 3;
+}
+
+message VariablePage {
+  VariableFilter filter = 1;
+  int64 start = 2;
+  int64 count = 3;
+}
+
+enum BindingMode {
+  BINDING_MODE_UNSPECIFIED = 0;
+  BINDING_MODE_NEXT_EXECUTABLE_IN_SOURCE = 1;
+  BINDING_MODE_EXACT = 2;
+  BINDING_MODE_NEXT_EXECUTABLE_IN_FUNCTION = 3;
+}
+
+// These coordinates and spans use the Universal API's source conventions.
+message Position {
+  int64 line = 1;
+  int64 column = 2;
+}
+
+message Location {
+  string source_name = 1;
+  Position position = 2;
+}
+
+message Range {
+  Location location = 1;
+  int64 start = 2;
+  int64 end = 3;
+}
+
+message BreakpointRequest {
+  Position position = 1;
+  BindingMode binding_mode = 2;
+}
+
+message ReplaceBreakpoints {
+  string source_name = 1;
+  repeated BreakpointRequest breakpoints = 2;
+}
+
+message Breakpoint {
+  int64 id = 1;
+  Location requested_location = 2;
+  Range location = 3;
+  int64 point_id = 4;
+  int64 function_id = 5;
+  BindingMode binding_mode = 6;
+  bool bound = 7;
+}
+
+message Breakpoints {
+  repeated Breakpoint items = 1;
+}
+
+message Frame {
+  string name = 1;
+  Location location = 2;
+  int64 function_id = 3;
+}
+
+message Frames {
+  repeated Frame items = 1;
+}
+
+message Value {
+  string type = 1;
+  string display = 2;
+  int64 reference = 3;
+  optional int64 indexed_count = 4;
+  optional int64 named_count = 5;
+}
+
+message Variable {
+  string name = 1;
+  Value value = 2;
+  bool mutable = 3;
+  bool param = 4;
+}
+
+message Variables {
+  repeated Variable items = 1;
+}
+
+enum ScopeKind {
+  SCOPE_KIND_UNSPECIFIED = 0;
+  SCOPE_KIND_LOCALS = 1;
+  SCOPE_KIND_PARAMETERS = 2;
+}
+
+message Scope {
+  ScopeKind kind = 1;
+  repeated Variable variables = 2;
+}
+
+message Scopes {
+  repeated Scope items = 1;
+}
+
+// Presence of Content is independent of its descriptor and collected bytes.
+message Content {
+  string content_type = 1;
+  int64 length = 2;
+  bool length_known = 3;
+  optional bytes data = 4;
+}
+
+message Annotation {
+  Range range = 1;
+  optional string message = 2;
+  bool primary = 3;
+}
+
+message Diagnostic {
+  string source_name = 1;
+  string kind = 2;
+  string message = 3;
+  string hint = 4;
+  string note = 5;
+  repeated Annotation annotations = 6;
+}
+
+enum FailureKind {
+  FAILURE_KIND_UNSPECIFIED = 0;
+  FAILURE_KIND_OPERATION = 1;
+  FAILURE_KIND_CANCELLED = 2;
+  FAILURE_KIND_DEADLINE = 3;
+  FAILURE_KIND_WORKSPACE_NOT_FOUND = 4;
+  FAILURE_KIND_WORKSPACE_CLOSED = 5;
+  FAILURE_KIND_SOURCE_NOT_FOUND = 6;
+  FAILURE_KIND_SOURCE_CLOSED = 7;
+  FAILURE_KIND_RUNTIME_NOT_FOUND = 8;
+  FAILURE_KIND_RUNTIME_UNAVAILABLE = 9;
+  FAILURE_KIND_UNSUPPORTED = 10;
+  FAILURE_KIND_COMPILE = 11;
+  FAILURE_KIND_INVALID_OPTIONS = 12;
+  FAILURE_KIND_INVALID_PARAMETERS = 13;
+  FAILURE_KIND_NOT_STOPPED = 14;
+  FAILURE_KIND_RUNNING = 15;
+  FAILURE_KIND_NOT_RUNNING = 16;
+  FAILURE_KIND_TERMINAL = 17;
+  FAILURE_KIND_INVALID_PAGE = 18;
+  FAILURE_KIND_INVALID_REFERENCE = 19;
+  FAILURE_KIND_STOP_CHANGED = 20;
+  FAILURE_KIND_LIMIT = 21;
+  FAILURE_KIND_INVALID_REQUEST = 22;
+  FAILURE_KIND_CLEANUP = 23;
+}
+
+message Failure {
+  string message = 1;
+  repeated FailureKind kinds = 2;
+  ferretd.execution.v1.SourceSnapshot source = 3;
+  repeated Diagnostic diagnostics = 4;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_CREATED = 1;
+  STATE_RUNNING = 2;
+  STATE_STOPPED = 3;
+  STATE_COMPLETED = 4;
+  STATE_FAILED = 5;
+  STATE_TERMINATED = 6;
+}
+
+message Event {
+  uint64 sequence = 1;
+  State state = 2;
+  // Universal API reason, when the debugger is stopped.
+  string reason = 3;
+  Location location = 4;
+  repeated int64 hit_breakpoint_ids = 5;
+  Content output = 6;
+  Failure failure = 7;
 }

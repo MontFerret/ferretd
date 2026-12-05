@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	daemonv1 "github.com/MontFerret/ferretd/gen/ferretd/daemon/v1"
+	debugv1 "github.com/MontFerret/ferretd/gen/ferretd/debug/v1"
 	executionv1 "github.com/MontFerret/ferretd/gen/ferretd/execution/v1"
 	workspacev1 "github.com/MontFerret/ferretd/gen/ferretd/workspace/v1"
 	"github.com/MontFerret/ferretd/internal/workspace"
@@ -21,6 +22,7 @@ import (
 func TestNewRequiresDomainServices(t *testing.T) {
 	workspaces := workspace.New()
 	executions := mustNewExecutionManager(t, workspaces)
+	debugs := mustNewDebugManager(t, executions)
 	tests := []struct {
 		name string
 		new  func() (*Server, error)
@@ -29,28 +31,35 @@ func TestNewRequiresDomainServices(t *testing.T) {
 		{
 			name: "workspace manager",
 			new: func() (*Server, error) {
-				return New(nil, executions, mustNewRuntimeCatalog(t), "dev", "instance", nil, Options{})
+				return New(nil, executions, debugs, mustNewRuntimeCatalog(t), "dev", "instance", nil, Options{})
 			},
 			want: errNilWorkspaceManager,
 		},
 		{
 			name: "execution manager",
 			new: func() (*Server, error) {
-				return New(workspaces, nil, mustNewRuntimeCatalog(t), "dev", "instance", nil, Options{})
+				return New(workspaces, nil, debugs, mustNewRuntimeCatalog(t), "dev", "instance", nil, Options{})
 			},
 			want: errNilExecutionManager,
 		},
 		{
+			name: "debug manager",
+			new: func() (*Server, error) {
+				return New(workspaces, executions, nil, mustNewRuntimeCatalog(t), "dev", "instance", func() {}, Options{})
+			},
+			want: errNilDebugManager,
+		},
+		{
 			name: "runtime catalog",
 			new: func() (*Server, error) {
-				return New(workspaces, executions, nil, "dev", "instance", func() {}, Options{})
+				return New(workspaces, executions, debugs, nil, "dev", "instance", func() {}, Options{})
 			},
 			want: errNilRuntimeCatalog,
 		},
 		{
 			name: "shutdown callback",
 			new: func() (*Server, error) {
-				return New(workspaces, executions, mustNewRuntimeCatalog(t), "dev", "instance", nil, Options{})
+				return New(workspaces, executions, debugs, mustNewRuntimeCatalog(t), "dev", "instance", nil, Options{})
 			},
 			want: errNilShutdown,
 		},
@@ -101,6 +110,7 @@ func TestServerHealthTransitions(t *testing.T) {
 		daemonv1.DaemonService_ServiceDesc.ServiceName,
 		workspacev1.WorkspaceService_ServiceDesc.ServiceName,
 		executionv1.ExecutionService_ServiceDesc.ServiceName,
+		debugv1.DebugService_ServiceDesc.ServiceName,
 	}
 	assertHealthStatus(t, ctx, healthClient, serviceNames, healthv1.HealthCheckResponse_NOT_SERVING)
 

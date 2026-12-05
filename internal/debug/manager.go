@@ -247,6 +247,16 @@ func (m *Manager) TerminateSession(ctx context.Context, id SessionID) (SessionSn
 	return session.terminateExecution(ctx)
 }
 
+// SessionDone closes when the underlying debugger lifetime is cancelled.
+func (m *Manager) SessionDone(ctx context.Context, id SessionID) (<-chan struct{}, error) {
+	session, err := m.session(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	return session.runtime.Context().Done(), nil
+}
+
 // WatchSession subscribes to current and future lifecycle events.
 func (m *Manager) WatchSession(ctx context.Context, id SessionID) (Subscription, error) {
 	session, err := m.session(ctx, id)

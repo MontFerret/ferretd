@@ -26,6 +26,7 @@ ferretd serve
         -> internal/grpc
             -> internal/workspace
             -> internal/exec
+            -> internal/debug
             -> Universal Runtime API
                 -> Ferret uapi -> native Ferret, or Wire -> hosted runtime
 
@@ -38,23 +39,16 @@ local daemon client
 debug adapter client
     -> ferretd dap over stdio
     -> internal/dap
-    -> internal/workspace + internal/exec + internal/debug
-    -> Universal Runtime API
-        -> Ferret uapi -> native debugger, or Wire -> hosted debugger
+    -> standalone backend -> internal/workspace + internal/exec + internal/debug
+    -> daemon backend -> public client -> daemon gRPC services
 ```
 
-The `lsp` and `dap` commands compose in-process services independently of
-`ferretd serve`. The daemon exposes workspace and execution behavior over gRPC;
-debugging is not currently a daemon gRPC capability. Daemon and DAP composition
-each transfer a native Universal runtime from Ferret's `uapi.New` to an independent
-`runtimes.Owner`. Compiled Sessions acquire and own bindings through child and
-plan cleanup.
-
-Daemon and DAP composition first build independent immutable runtime catalogs
-from the same optional startup schema. Daemon Sessions and DAP launch select
-exact names or the configured default,
-acquiring Wire lazily during compiled Session creation. Initialization never
-probes runtime reachability or debugger support.
+LSP and standalone DAP compose in-process services. Daemon-connected DAP
+borrows an existing workspace registration and uses the daemon's runtime
+catalog through its public client. Each daemon or standalone DAP graph
+constructs its catalog and owns one native Universal runtime. Compiled
+Sessions select exact names or the owning catalog's default. Wire acquisition
+stays lazy until a compiled Session requests that runtime.
 
 ## Dependency direction
 
@@ -66,10 +60,10 @@ objects.
 
 ```text
 cmd/ferretd serve -> internal/daemon -> internal/transport + internal/grpc
-                                       -> internal/workspace + internal/exec
+                                       -> internal/workspace + internal/exec + internal/debug
 cmd/ferretd lsp   -> internal/lsp -> internal/language -> internal/workspace
-cmd/ferretd dap   -> internal/dap -> internal/workspace + internal/exec
-                                    + internal/debug
+cmd/ferretd dap   -> internal/dap -> standalone domain services
+                                    or public client -> daemon
 
 domain services  -> internal/source + internal/diagnostic + internal/lifecycle
 execution/debug -> github.com/MontFerret/api -> Ferret uapi -> Ferret
@@ -85,7 +79,7 @@ than access to protected state.
 * `cmd/ferretd` owns Cobra commands, process context and signals, version output,
   stderr reporting, and top-level service composition.
 * `internal/daemon` coordinates the local listener, gRPC health state, workspace
-  and execution services, and graceful shutdown.
+  execution, and debug services, and graceful shutdown.
 * `internal/transport` owns local endpoint parsing, defaults, listening, dialing,
   and platform security behavior.
 * `internal/runtimes` owns startup definitions, strict file loading, endpoint
@@ -94,7 +88,7 @@ than access to protected state.
   pending construction, and cleanup. A `Binding` supplies the resolved name,
   borrowed canonical runtime, and idempotent release. Discovery exposes only
   names, labels, providers, and the authoritative default name.
-* `internal/grpc` translates the versioned daemon, workspace, and execution wire
+* `internal/grpc` translates the versioned daemon, workspace, execution, and debug wire
   contracts without owning domain state.
 * `client` is the supported public Go client. It hides generated clients and
   centralizes endpoint discovery, dialing, negotiation, conversion, streaming,
@@ -123,7 +117,7 @@ than access to protected state.
 * `internal/lifecycle` supplies focused synchronization primitives used by
   managers with matching close semantics.
 * `proto/ferretd` contains versioned protobuf sources. `gen/` contains generated
-  daemon, workspace, and execution Go code.
+  daemon, workspace, execution, and debug Go code.
 
 ## State and resource hierarchy
 
@@ -177,10 +171,11 @@ not mutate daemon workspace discovery or execution source.
 
 ## Implemented and future boundaries
 
-Implemented protocol entry points are local gRPC for daemon/workspace/execution,
-LSP over stdio, and single-session DAP over stdio. The debug protobuf source is
-a placeholder and is intentionally excluded from generation. There is no debug
-gRPC service or public debug client.
+Implemented protocol entry points are local gRPC for daemon, workspace,
+execution, and debugging, LSP over stdio, and single-session DAP over stdio.
+A daemon debug stream owns its dedicated execution Session and DebugSession
+under a borrowed workspace registration. Both DAP backends share the same
+presentation and event-ordering code.
 
 Workspace discovery loads the initial saved-source model synchronously, then a
 workspace-owned watcher tracks eligible create, change, delete, and rename

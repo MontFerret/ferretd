@@ -80,7 +80,7 @@ func TestInspectionPublicationFences(t *testing.T) {
 	newFrame := client.read().(*protocol.StackTraceResponse).Body.StackFrames[0].Id
 	// Replay a delayed observation from before the newer inspection.
 	s.eventMu.Lock()
-	s.handleDebugEvent(debug.Event{Session: debugID, Sequence: batch.stop + 1, Snapshot: debug.SessionSnapshot{State: debug.StateRunning}})
+	s.handleDebugEvent(t.Context(), debug.Event{Session: debugID, Sequence: batch.stop + 1, Snapshot: debug.SessionSnapshot{State: debug.StateRunning}})
 	s.eventMu.Unlock()
 
 	if _, status := s.handles.FrameIndex(newFrame); status != handleCurrent {

@@ -14,12 +14,11 @@ import (
 
 	"github.com/MontFerret/ferretd/internal/debug"
 	"github.com/MontFerret/ferretd/internal/exec"
-	"github.com/MontFerret/ferretd/internal/runtimes"
 	"github.com/MontFerret/ferretd/internal/workspace"
 )
 
 type (
-	// Server owns one in-process DAP launch session over a framed stream.
+	// Server owns one DAP launch session over a framed stream.
 	Server struct {
 		reader      *bufio.Reader
 		readerClose io.Closer
@@ -36,11 +35,7 @@ type (
 		// registration, pending launch, and adapter closing state.
 		stateMu sync.Mutex
 
-		workspaces     *workspace.Manager
-		executions     *exec.Manager
-		debugs         *debug.Manager
-		runtimeOwner   *runtimes.Owner
-		catalog        *runtimes.Catalog
+		backend        debugBackend
 		logger         zerolog.Logger
 		handles        *handleTable
 		owned          ownedSession
@@ -58,6 +53,7 @@ type (
 		ownedClosed    bool
 		ownedCloseErr  error
 		watchStop      chan struct{}
+		watchInterrupt context.CancelFunc
 		watchDone      chan struct{}
 		terminalSent   bool
 		sequence       int

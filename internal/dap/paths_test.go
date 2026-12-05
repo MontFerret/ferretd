@@ -229,3 +229,30 @@ func TestSourceIdentityUsesPlatformCaseSemantics(t *testing.T) {
 		t.Fatal("case variants on a case-insensitive filesystem have different identities")
 	}
 }
+
+func TestRemoteLaunchUsesRegisteredRootAndEquivalentAlias(t *testing.T) {
+	root := t.TempDir()
+	other := t.TempDir()
+
+	if _, err := remoteLaunchPaths(launchArguments{Program: "query.fql", CWD: other}, root); err == nil {
+		t.Fatal("accepted an unrelated explicit cwd")
+	}
+
+	if _, err := remoteLaunchPaths(launchArguments{Program: "query.fql", cwdSupplied: true}, root); err == nil {
+		t.Fatal("accepted a blank explicit cwd")
+	}
+
+	if _, err := remoteLaunchPaths(launchArguments{Program: "../query.fql"}, root); err == nil {
+		t.Fatal("accepted a program outside the registration")
+	}
+
+	link := filepath.Join(other, "alias")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skipf("create workspace alias: %v", err)
+	}
+
+	actual, err := remoteLaunchPaths(launchArguments{Program: filepath.Join(link, "query.fql"), CWD: link}, root)
+	if err != nil || actual.root != root || actual.relativePath != "query.fql" {
+		t.Fatalf("workspace alias = %+v, %v", actual, err)
+	}
+}

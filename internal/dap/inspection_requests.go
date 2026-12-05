@@ -36,7 +36,7 @@ func (s *Server) handleStackTrace(ctx context.Context, request *protocol.StackTr
 		return s.sendFailure(request.GetRequest(), err, stackFields)
 	}
 
-	frames, err := s.debugs.Frames(ctx, debugID)
+	frames, err := s.backend.frames(ctx, debugID, batch.stop)
 	if err != nil {
 		return s.sendFailure(
 			request.GetRequest(),
@@ -171,7 +171,7 @@ func (s *Server) handleEvaluate(ctx context.Context, request *protocol.EvaluateR
 		return s.sendFailure(request.GetRequest(), stopErr, evaluateFields)
 	}
 
-	value, err := s.debugs.Evaluate(ctx, debugID, frame, request.Arguments.Expression)
+	value, err := s.backend.evaluate(ctx, debugID, batch.stop, frame, request.Arguments.Expression)
 	if err != nil {
 		diagnosticErr := err
 		diagnosticFields := logEnricher(evaluateFields)
@@ -232,7 +232,7 @@ func (s *Server) handleScopes(ctx context.Context, request *protocol.ScopesReque
 
 	response.Body.Scopes = s.handles.cachedScopes(frame)
 	if response.Body.Scopes == nil {
-		scopes, err := s.debugs.Scopes(ctx, debugID, frame)
+		scopes, err := s.backend.scopes(ctx, debugID, batch.stop, frame)
 		if err != nil {
 			return s.sendFailure(request.GetRequest(), err, fields)
 		}
@@ -310,7 +310,7 @@ func (s *Server) handleVariables(ctx context.Context, request *variablesRequest)
 		response.Body.Variables, err = entry.view.variables(ctx, page, &batch, entry.handleKey, s.client)
 	} else {
 		response.Body.Variables, err = entry.runtimeVariables(ctx, page, &batch, s.client, func(source apidebugger.VariablePage) ([]apidebugger.Variable, error) {
-			return s.debugs.Variables(ctx, debugID, entry.reference, source)
+			return s.backend.variables(ctx, debugID, batch.stop, entry.reference, source)
 		})
 	}
 

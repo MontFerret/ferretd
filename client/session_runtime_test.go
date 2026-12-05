@@ -195,3 +195,32 @@ func TestAcquisitionNegotiationAndEcho(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugRequiresAPI15BeforeAcquisition(t *testing.T) {
+	for _, minor := range []uint32{4, 5} {
+		t.Run(fmt.Sprint(minor), func(t *testing.T) {
+			server, conn := newSessionVersionServer(t, minor)
+			request := AcquireDebugRequest{WorkspaceID: "ws", RelativePath: "query.fql"}
+			_, capabilitiesErr := conn.Debug().Capabilities(t.Context())
+			_, acquireErr := conn.Debug().Acquire(t.Context(), request)
+
+			if !errors.Is(capabilitiesErr, ErrUnsupportedOperation) || !errors.Is(acquireErr, ErrUnsupportedOperation) {
+				t.Fatalf("debug gate = %v, %v", capabilitiesErr, acquireErr)
+			}
+
+			if minor == 4 && (status.Code(capabilitiesErr) == codes.Unimplemented || status.Code(acquireErr) == codes.Unimplemented) {
+				t.Fatalf("API 1.4 should be rejected before sending an RPC: %v, %v", capabilitiesErr, acquireErr)
+			}
+
+			if server.creates.Load() != 0 {
+				t.Fatalf("debug gate allocated %d execution sessions", server.creates.Load())
+			}
+
+			if _, err := conn.Executions().CreateSession(t.Context(), CreateSessionRequest{
+				WorkspaceID: request.WorkspaceID, RelativePath: request.RelativePath,
+			}); err != nil {
+				t.Fatalf("execution remains supported: %v", err)
+			}
+		})
+	}
+}

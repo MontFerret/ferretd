@@ -82,7 +82,7 @@ func (s *Server) handleConfigurationDone(ctx context.Context, request *protocol.
 		return err
 	}
 
-	if _, err := s.debugs.StartSession(ctx, debugID); err != nil {
+	if err := s.backend.command(ctx, debugID, startCommand); err != nil {
 		s.stateMu.Lock()
 
 		interrupted := s.closing
@@ -242,7 +242,7 @@ func (s *Server) handleSetBreakpoints(ctx context.Context, request *sourceBreakp
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
 
-	breakpoints, err := s.debugs.ReplaceBreakpoints(ctx, debugID, s.owned.program, requests)
+	breakpoints, err := s.backend.replaceBreakpoints(ctx, debugID, s.owned.program, requests)
 	if err != nil {
 		return s.sendFailure(request.GetRequest(), err, func(event *zerolog.Event) {
 			event.Str("source", path).Int("count", len(requests))
@@ -344,9 +344,7 @@ func (s *Server) sendUnverifiedBreakpoints(
 
 func (s *Server) handleContinue(ctx context.Context, request *protocol.ContinueRequest) error {
 	return s.handleResume(request.GetRequest(), request.Arguments.ThreadId, func(id debug.SessionID) error {
-		_, err := s.debugs.ContinueSession(ctx, id)
-
-		return err
+		return s.backend.command(ctx, id, continueCommand)
 	}, func(response protocol.Response) protocol.Message {
 		return &protocol.ContinueResponse{
 			Response: response,
@@ -373,7 +371,7 @@ func (s *Server) handlePause(ctx context.Context, request *protocol.PauseRequest
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
 
-	if _, err := s.debugs.PauseSession(ctx, debugID); err != nil {
+	if err := s.backend.command(ctx, debugID, pauseCommand); err != nil {
 		return s.sendFailure(request.GetRequest(), err, threadFields)
 	}
 
@@ -387,9 +385,7 @@ func (s *Server) handlePause(ctx context.Context, request *protocol.PauseRequest
 
 func (s *Server) handleNext(ctx context.Context, request *protocol.NextRequest) error {
 	return s.handleResume(request.GetRequest(), request.Arguments.ThreadId, func(id debug.SessionID) error {
-		_, err := s.debugs.StepOverSession(ctx, id)
-
-		return err
+		return s.backend.command(ctx, id, stepOverCommand)
 	}, func(response protocol.Response) protocol.Message {
 		return &protocol.NextResponse{Response: response}
 	})
@@ -397,9 +393,7 @@ func (s *Server) handleNext(ctx context.Context, request *protocol.NextRequest) 
 
 func (s *Server) handleStepIn(ctx context.Context, request *protocol.StepInRequest) error {
 	return s.handleResume(request.GetRequest(), request.Arguments.ThreadId, func(id debug.SessionID) error {
-		_, err := s.debugs.StepInSession(ctx, id)
-
-		return err
+		return s.backend.command(ctx, id, stepInCommand)
 	}, func(response protocol.Response) protocol.Message {
 		return &protocol.StepInResponse{Response: response}
 	})
@@ -407,9 +401,7 @@ func (s *Server) handleStepIn(ctx context.Context, request *protocol.StepInReque
 
 func (s *Server) handleStepOut(ctx context.Context, request *protocol.StepOutRequest) error {
 	return s.handleResume(request.GetRequest(), request.Arguments.ThreadId, func(id debug.SessionID) error {
-		_, err := s.debugs.StepOutSession(ctx, id)
-
-		return err
+		return s.backend.command(ctx, id, stepOutCommand)
 	}, func(response protocol.Response) protocol.Message {
 		return &protocol.StepOutResponse{Response: response}
 	})

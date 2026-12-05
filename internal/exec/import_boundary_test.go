@@ -82,6 +82,11 @@ func TestUniversalRuntimeImportBoundary(t *testing.T) {
 				continue
 			}
 
+			if relative == "cmd/ferretd/dap_remote_test.go" &&
+				(name == native+"/v2" || name == native+"/v2/pkg/runtime" || name == native+"/v2/uapi") {
+				continue
+			}
+
 			if relative == "cmd/ferretd/dap_scope_test.go" && name == native+"/v2/uapi" {
 				continue
 			}

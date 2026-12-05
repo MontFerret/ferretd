@@ -10,6 +10,7 @@ import (
 	"github.com/MontFerret/api"
 	"github.com/MontFerret/ferret/v2/uapi"
 
+	"github.com/MontFerret/ferretd/internal/debug"
 	"github.com/MontFerret/ferretd/internal/exec"
 	grpcadapter "github.com/MontFerret/ferretd/internal/grpc"
 	"github.com/MontFerret/ferretd/internal/runtimes"
@@ -72,7 +73,16 @@ func newDaemon(options Options, runtime api.Runtime, catalog *runtimes.Catalog) 
 		return nil, errors.Join(fmt.Errorf("create execution manager: %w", err), cleanupErr)
 	}
 
+	debugManager, err := debug.New(executionManager)
+	if err != nil {
+		ctx := context.Background()
+		cleanupErr := errors.Join(executionManager.Close(ctx), workspaceManager.Clear(ctx), owner.Close(ctx))
+
+		return nil, errors.Join(fmt.Errorf("create debug manager: %w", err), cleanupErr)
+	}
+
 	result := &Daemon{
+		debugs:       debugManager,
 		workspaces:   workspaceManager,
 		executions:   executionManager,
 		runtimeOwner: owner,
@@ -87,6 +97,7 @@ func newDaemon(options Options, runtime api.Runtime, catalog *runtimes.Catalog) 
 	grpcServer, err := grpcadapter.New(
 		result.workspaces,
 		result.executions,
+		result.debugs,
 		catalog,
 		options.Version,
 		instanceID.String(),
@@ -97,6 +108,7 @@ func newDaemon(options Options, runtime api.Runtime, catalog *runtimes.Catalog) 
 		ctx := context.Background()
 		cleanupErr := errors.Join(
 			result.executions.Close(ctx),
+			result.debugs.Close(ctx),
 			result.workspaces.Clear(ctx),
 			result.runtimeOwner.Close(ctx),
 		)

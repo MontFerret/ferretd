@@ -8,9 +8,6 @@ import (
 
 	protocol "github.com/google/go-dap"
 	"github.com/rs/zerolog"
-
-	"github.com/MontFerret/ferretd/internal/debug"
-	"github.com/MontFerret/ferretd/internal/exec"
 )
 
 func (s *Server) handleLaunch(ctx context.Context, request *protocol.LaunchRequest, attempt *launchAttempt) error {
@@ -47,7 +44,7 @@ func (s *Server) handleLaunch(ctx context.Context, request *protocol.LaunchReque
 
 	diagnosticName := runtimeName
 	if diagnosticName == "" {
-		diagnosticName = s.catalog.DefaultName()
+		diagnosticName = s.backend.defaultRuntime()
 	}
 
 	s.stateMu.Lock()
@@ -59,22 +56,22 @@ func (s *Server) handleLaunch(ctx context.Context, request *protocol.LaunchReque
 		arguments.logWorkingDirectory(event)
 	}
 
-	paths, err := arguments.resolvePaths()
-	if err != nil {
-		return s.rejectLaunch(attempt, err, fields)
+	prepared, err := s.backend.prepare(ctx, arguments, runtimeName)
+
+	owned, watch := prepared.owned, prepared.watch
+	if owned.root != "" {
+		diagnosticProgram, diagnosticRoot = owned.program, owned.root
 	}
 
-	diagnosticProgram, diagnosticRoot = paths.program, paths.root
-
-	options, err := arguments.runtimeOptions()
 	if err != nil {
-		return s.rejectLaunch(attempt, err, fields)
+		cleanupErr := s.closeLaunchResources(owned, watch)
+		s.retainRollback(errors.Join(cleanupErr, preparationCleanup(err)))
+
+		return s.rejectLaunch(attempt, errors.Join(err, cleanupErr), fields, owned.logIDs)
 	}
 
-	owned, watch, err := s.prepareLaunch(ctx, arguments, paths, options, runtimeName)
-	if err != nil {
-		return s.rejectLaunch(attempt, err, fields, owned.logIDs)
-	}
+	owned.stopOnEntry = arguments.StopOnEntry
+	owned.coordinates = newSourceCoordinates(prepared.text, s.client)
 
 	s.stateMu.Lock()
 	err = errors.Join(ctx.Err(), attempt.cause)
@@ -97,11 +94,13 @@ func (s *Server) handleLaunch(ctx context.Context, request *protocol.LaunchReque
 	s.launched = true
 	s.watchStop = make(chan struct{})
 	s.watchDone = make(chan struct{})
+	watchContext, interrupt := context.WithCancel(context.WithoutCancel(ctx))
+	s.watchInterrupt = interrupt
 	attempt.runtimeName = owned.runtimeName
 	s.attachSessionLogger(owned)
 	s.stateMu.Unlock()
 
-	event := s.logger.Info().Str("program", paths.program).Str("root", paths.root).Bool("stop_on_entry", arguments.StopOnEntry)
+	event := s.logger.Info().Str("program", owned.program).Str("root", owned.root).Bool("stop_on_entry", arguments.StopOnEntry)
 
 	if directory := owned.workingDirectory; directory != "" {
 		event.Str("working_directory", directory)
@@ -110,67 +109,15 @@ func (s *Server) handleLaunch(ctx context.Context, request *protocol.LaunchReque
 	event.Msg("DAP debug session created")
 	s.eventMu.Lock()
 	s.initialStop = &initialStop{}
-	s.eventMu.Unlock()
+	defer s.eventMu.Unlock()
 
 	// The worker exists even when initialized cannot be written, so teardown
 	// has exactly one watch completion to join on every published path.
-	go s.watchDebugSession(watch)
+	go s.watchDebugSession(watchContext, watch)
 
 	return s.sendEvent(eventInitialized, func(base protocol.ProtocolMessage) protocol.Message {
 		return &protocol.InitializedEvent{Event: protocol.Event{ProtocolMessage: base, Event: eventInitialized}}
 	})
-}
-
-func (s *Server) prepareLaunch(
-	ctx context.Context,
-	arguments launchArguments,
-	paths launchPaths,
-	options exec.RuntimeOptions,
-	runtimeName string,
-) (owned ownedSession, watch debug.Subscription, result error) {
-	defer func() {
-		if result != nil {
-			cleanupErr := s.closeLaunchResources(owned, watch)
-			s.retainRollback(errors.Join(cleanupErr, preparationCleanup(result)))
-			result = errors.Join(result, cleanupErr)
-		}
-	}()
-
-	opened, err := s.workspaces.Open(ctx, paths.root)
-	if err != nil {
-		return owned, watch, err
-	}
-
-	owned.workspace = opened.ID()
-
-	session, err := s.executions.CreateSession(ctx, opened.ID(), paths.relativePath, runtimeName)
-	if err != nil {
-		return owned, watch, err
-	}
-
-	owned.session = session.ID
-	owned.runtimeName = session.RuntimeName
-
-	created, err := s.debugs.CreateSession(ctx, session.ID, exec.Parameters(arguments.Parameters), options)
-	if err != nil {
-		return owned, watch, err
-	}
-
-	owned.debug = created.ID
-	owned.workingDirectory = created.Options.WorkingDirectory
-
-	watch, err = s.debugs.WatchSession(ctx, created.ID)
-	if err != nil {
-		return owned, watch, err
-	}
-
-	owned.root = paths.root
-	owned.program = paths.program
-	owned.programIdentity = paths.identity
-	owned.stopOnEntry = arguments.StopOnEntry
-	owned.coordinates = newSourceCoordinates(session.Text, s.client)
-
-	return owned, watch, nil
 }
 
 func (s *Server) rejectLaunch(attempt *launchAttempt, cause error, fields ...logEnricher) error {

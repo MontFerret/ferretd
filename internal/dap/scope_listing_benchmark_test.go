@@ -14,14 +14,14 @@ func BenchmarkDAPRepeatedScopes(b *testing.B) {
 	server, _ := benchmarkBreakpointServer(b)
 	id := server.owned.debug
 
-	watch, err := server.debugs.WatchSession(b.Context(), id)
+	watch, err := server.backend.(*localBackend).debugs.WatchSession(b.Context(), id)
 	if err != nil {
 		b.Fatal(err)
 	}
 
 	b.Cleanup(watch.Cancel)
 
-	if _, err := server.debugs.StartSession(b.Context(), id); err != nil {
+	if _, err := server.backend.(*localBackend).debugs.StartSession(b.Context(), id); err != nil {
 		b.Fatal(err)
 	}
 
