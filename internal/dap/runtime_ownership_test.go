@@ -45,16 +45,16 @@ func TestServerClosesChildrenBeforeOwnedRuntimeExactlyOnce(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	opened, err := server.workspaces.Open(context.Background(), root)
+	opened, err := server.backend.(*localBackend).workspaces.Open(context.Background(), root)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 
-	if _, err := server.executions.CreateSession(context.Background(), opened.ID(), "query.fql", ""); err != nil {
+	if _, err := server.backend.(*localBackend).executions.CreateSession(context.Background(), opened.ID(), "query.fql", ""); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	server.workspaces.RegisterCloseHook(func(context.Context, workspace.ID) error {
+	server.backend.(*localBackend).workspaces.RegisterCloseHook(func(context.Context, workspace.ID) error {
 		runtime.record("workspace")
 
 		return nil

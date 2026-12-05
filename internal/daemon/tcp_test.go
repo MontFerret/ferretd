@@ -127,7 +127,7 @@ func TestAuthenticatedTCPDaemonReportsAssignedEndpoint(t *testing.T) {
 		t.Fatalf("Info: %v", err)
 	}
 
-	if info.Version != "test-version" || info.APIVersion != (client.APIVersion{Major: 1, Minor: 4}) {
+	if info.Version != "test-version" || info.APIVersion != (client.APIVersion{Major: 1, Minor: 5}) {
 		t.Fatalf("Info = %#v", info)
 	}
 

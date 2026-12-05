@@ -37,11 +37,11 @@ func TestDAPInitializedWriteFailureSettlesPublishedResources(t *testing.T) {
 	}
 
 	server := client.server
-	if _, err := server.debugs.GetSession(t.Context(), server.owned.debug); !errors.Is(err, debug.ErrSessionNotFound) {
+	if _, err := server.backend.(*localBackend).debugs.GetSession(t.Context(), server.owned.debug); !errors.Is(err, debug.ErrSessionNotFound) {
 		t.Fatalf("debugger retained after write failure: %v", err)
 	}
 
-	if _, err := server.executions.GetSession(t.Context(), server.owned.session); !errors.Is(err, exec.ErrSessionNotFound) {
+	if _, err := server.backend.(*localBackend).executions.GetSession(t.Context(), server.owned.session); !errors.Is(err, exec.ErrSessionNotFound) {
 		t.Fatalf("compiled Session retained after write failure: %v", err)
 	}
 }

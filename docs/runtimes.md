@@ -53,9 +53,9 @@ startup. The loader rejects unknown fields, null typed fields, wrong types,
 trailing JSON values, and explicitly blank or unknown defaults. Endpoints
 cannot contain user information, paths, queries, or fragments.
 
-The daemon and adapter each read their own copy of the configuration and
-connect only when a session selects a Wire runtime. Pass the same absolute
-path to both for consistent defaults and names. The outbound Wire settings are
+The daemon and standalone adapter each read their own configuration and
+connect only when a session selects a Wire runtime. Daemon-connected DAP uses
+the daemon's existing catalog and acquires its runtime there. The outbound Wire settings are
 independent of the daemon's own [listening endpoint and authentication](daemon.md).
 
 ## Choose a runtime for a run or debug session
@@ -63,9 +63,11 @@ independent of the daemon's own [listening endpoint and authentication](daemon.m
 - **Go client.** Set `CreateSessionRequest.RuntimeName` to `"application"` to
   select the configured target. Leave it empty to use the daemon's default.
   `CreateSession` and `GetSession` report the resolved runtime in
-  `Session.RuntimeName` on API 1.3 and later.
+  `Session.RuntimeName` on API 1.3 and later. For debugging over API 1.5 use
+  `AcquireDebugRequest.RuntimeName` and read `DebugSession.Info().RuntimeName`.
 - **Debug adapter.** Set `"runtimeName": "application"` in the launch
-  configuration and pass the runtime file when starting the adapter. See
+  configuration. Pass the runtime file when starting standalone DAP or to
+  `serve` for daemon-connected DAP. See
   [DAP launch arguments](dap.md#launch) and
   [runtime selection compatibility](dap.md#runtime-selection-compatibility).
 

@@ -1,7 +1,6 @@
 package dap
 
 import (
-	"context"
 	"errors"
 
 	"github.com/MontFerret/ferretd/internal/debug"
@@ -12,22 +11,7 @@ func (s *Server) closeLaunchResources(owned ownedSession, watch debug.Subscripti
 		watch.Cancel()
 	}
 
-	ctx := context.Background()
-	var result error
-
-	if owned.debug != "" {
-		result = errors.Join(result, s.debugs.CloseSession(ctx, owned.debug))
-	}
-
-	if owned.session != "" {
-		result = errors.Join(result, s.executions.CloseSession(ctx, owned.session))
-	}
-
-	if owned.workspace != "" {
-		result = errors.Join(result, s.workspaces.Close(ctx, owned.workspace))
-	}
-
-	return result
+	return s.backend.closeLaunch(owned)
 }
 
 func (s *Server) retainRollback(err error) {
@@ -47,8 +31,12 @@ func (s *Server) closeOwnedLaunch() error {
 
 	s.ownedClosed = true
 	owned, watch := s.owned, s.watch
-	stop, done := s.watchStop, s.watchDone
+	stop, done, interrupt := s.watchStop, s.watchDone, s.watchInterrupt
 	s.stateMu.Unlock()
+
+	if interrupt != nil {
+		interrupt()
+	}
 
 	if stop != nil {
 		close(stop)
@@ -79,12 +67,7 @@ func (s *Server) closeOwnedLaunch() error {
 
 func (s *Server) cleanup() error {
 	s.cleanupOnce.Do(func() {
-		result := s.closeOwnedLaunch()
-		ctx := context.Background()
-		result = errors.Join(result, s.debugs.Close(ctx))
-		result = errors.Join(result, s.executions.Close(ctx))
-		result = errors.Join(result, s.workspaces.Clear(ctx))
-		result = errors.Join(result, s.runtimeOwner.Close(ctx))
+		result := errors.Join(s.closeOwnedLaunch(), s.backend.close())
 		s.stateMu.Lock()
 		s.pendingLaunch = nil
 		clear(s.queuedLaunches)

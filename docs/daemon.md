@@ -141,3 +141,59 @@ For runtime discovery and selection, see [Runtime configuration](runtimes.md).
 For API 1.4 recovery when a session creation reply is lost, see
 [Recoverable session acquisition](development/execution.md#recoverable-session-acquisition-api-14).
 For workspace tracking and source rules, see [Workspace development](development/workspace.md).
+
+## Debug a query from Go
+
+Use `Client.Debug().Acquire` with a registered workspace ID and a relative
+source path. The daemon refreshes that saved source and compiles it using the
+selected runtime. An empty runtime name selects the daemon default.
+
+```go
+session, err := c.Debug().Acquire(ctx, client.AcquireDebugRequest{
+    WorkspaceID: workspace.ID,
+    RelativePath: "queries/main.fql",
+    RuntimeName: "application",
+})
+if err != nil {
+    return err
+}
+defer func() { _ = session.Close(context.Background()) }()
+
+info := session.Info()
+fmt.Println(info.RuntimeName, info.Source.Revision)
+
+if err := session.Start(ctx); err != nil {
+    return err
+}
+for event := range session.Events() {
+    if event.State == client.DebugStopped {
+        frames, err := session.Frames(ctx, event.Sequence)
+        if err != nil {
+            return err
+        }
+        fmt.Println(frames)
+        if err := session.Continue(ctx); err != nil {
+            return err
+        }
+    }
+}
+return session.Err()
+```
+
+`Info` includes the original source identity and a copy of the compiled bytes.
+A stopped event's sequence identifies the stop for frame, scope, variable,
+and evaluation calls. Read events continuously because the session uses a
+bounded queue. A command context can cancel one operation. `Close`, connection
+loss, workspace closure, and daemon shutdown end the debugger lifetime. The
+daemon settles both debugger and execution resources at the end of the stream
+and keeps the registration available to other clients until its owner closes it.
+
+API 1.5 adds this capability to the 1.x family. Older 1.x versions still
+support their existing operations. Debug acquisition on an older daemon returns
+`client.ErrUnsupportedOperation` before acquiring a Session. The same local
+endpoint and authentication rules apply to debugger operations.
+
+The debugging stream limits requests to 4 MiB, responses and events to 8 MiB,
+and compiled source snapshots to 4 MiB. Oversize messages fail explicitly.
+A failed inspection can be retried explicitly at the same stop. A lost
+debugger must be acquired again.

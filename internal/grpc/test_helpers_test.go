@@ -6,6 +6,7 @@ import (
 
 	"github.com/MontFerret/api"
 
+	"github.com/MontFerret/ferretd/internal/debug"
 	"github.com/MontFerret/ferretd/internal/exec"
 	"github.com/MontFerret/ferretd/internal/runtimes"
 	"github.com/MontFerret/ferretd/internal/workspace"
@@ -28,6 +29,19 @@ func mustNewExecutionManager(t testing.TB, workspaces *workspace.Manager) *exec.
 	return manager
 }
 
+func mustNewDebugManager(t testing.TB, executions *exec.Manager) *debug.Manager {
+	t.Helper()
+
+	debugs, err := debug.New(executions)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = debugs.Close(context.Background()) })
+
+	return debugs
+}
+
 func mustNewServer(
 	t testing.TB,
 	workspaces *workspace.Manager,
@@ -35,7 +49,7 @@ func mustNewServer(
 ) *Server {
 	t.Helper()
 
-	server, err := New(workspaces, executions, mustNewRuntimeCatalog(t), "dev", "instance", func() {}, Options{})
+	server, err := New(workspaces, executions, mustNewDebugManager(t, executions), mustNewRuntimeCatalog(t), "dev", "instance", func() {}, Options{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

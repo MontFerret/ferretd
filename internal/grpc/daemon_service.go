@@ -13,7 +13,7 @@ import (
 
 const (
 	apiMajor uint32 = 1
-	apiMinor uint32 = 4
+	apiMinor uint32 = 5
 )
 
 type daemonService struct {

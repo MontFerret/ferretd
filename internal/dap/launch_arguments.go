@@ -16,7 +16,27 @@ type launchArguments struct {
 	CWD              string          `json:"cwd,omitempty"`
 	WorkingDirectory json.RawMessage `json:"workingDirectory,omitempty"`
 	Parameters       map[string]any  `json:"parameters,omitempty"`
-	StopOnEntry      bool            `json:"stopOnEntry,omitempty"`
+	cwdSupplied      bool
+	StopOnEntry      bool `json:"stopOnEntry,omitempty"`
+}
+
+func (a *launchArguments) UnmarshalJSON(data []byte) error {
+	type fields launchArguments
+
+	decoded := struct {
+		*fields
+		CWD json.RawMessage `json:"cwd"`
+	}{fields: (*fields)(a)}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+
+	a.cwdSupplied = len(decoded.CWD) != 0
+	if a.cwdSupplied {
+		return json.Unmarshal(decoded.CWD, &a.CWD)
+	}
+
+	return nil
 }
 
 func (a launchArguments) runtimeOptions() (exec.RuntimeOptions, error) {

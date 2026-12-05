@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/MontFerret/ferretd/internal/debug"
 	"github.com/MontFerret/ferretd/internal/exec"
 	grpcadapter "github.com/MontFerret/ferretd/internal/grpc"
 	"github.com/MontFerret/ferretd/internal/runtimes"
@@ -21,6 +22,7 @@ import (
 type Daemon struct {
 	workspaces   *workspace.Manager
 	executions   *exec.Manager
+	debugs       *debug.Manager
 	grpc         *grpcadapter.Server
 	runtimeOwner *runtimes.Owner
 
@@ -166,10 +168,12 @@ func (d *Daemon) startCleanup(listener net.Listener, serving bool) {
 	go func() {
 		if serving {
 			d.grpc.SetNotServing()
+			d.grpc.DrainDebug()
 		}
 
 		ctx := context.Background()
 		executionErr := d.executions.Close(ctx)
+		debugErr := d.debugs.Close(ctx)
 		workspaceErr := d.workspaces.Clear(ctx)
 		var grpcErr error
 
@@ -184,7 +188,7 @@ func (d *Daemon) startCleanup(listener net.Listener, serving bool) {
 		}
 
 		runtimeErr := d.runtimeOwner.Close(ctx)
-		d.finishStop(errors.Join(executionErr, workspaceErr, grpcErr, listenerErr, runtimeErr))
+		d.finishStop(errors.Join(executionErr, debugErr, workspaceErr, grpcErr, listenerErr, runtimeErr))
 	}()
 }
 

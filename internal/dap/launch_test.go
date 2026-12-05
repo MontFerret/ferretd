@@ -101,7 +101,7 @@ func TestDAPLaunchWorkingDirectoryFilesystemAndSourceIdentity(t *testing.T) {
 				t.Fatalf("launch root/program = %q/%q, want %q/%q", owned.root, owned.program, root, program)
 			}
 
-			snapshot, err := client.server.debugs.GetSession(t.Context(), owned.debug)
+			snapshot, err := client.server.backend.(*localBackend).debugs.GetSession(t.Context(), owned.debug)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +268,7 @@ func TestDAPLaunchRejectsInvalidWorkingDirectoryAndAllowsRetry(t *testing.T) {
 				t.Fatalf("failed launch retained state: owned=%+v launched=%v pending=%+v", owned, launched, pending)
 			}
 
-			workspaces, err := client.server.workspaces.List(t.Context())
+			workspaces, err := client.server.backend.(*localBackend).workspaces.List(t.Context())
 			if err != nil || len(workspaces) != 0 {
 				t.Fatalf("workspaces after failed launch = %v, err = %v", workspaces, err)
 			}
@@ -290,7 +290,7 @@ func TestDAPLaunchRejectsInvalidWorkingDirectoryAndAllowsRetry(t *testing.T) {
 			}
 
 			if sessionID, ok := failure["execution_session_id"].(string); ok {
-				_, err := client.server.executions.GetSession(t.Context(), exec.SessionID(sessionID))
+				_, err := client.server.backend.(*localBackend).executions.GetSession(t.Context(), exec.SessionID(sessionID))
 				if !errors.Is(err, exec.ErrSessionNotFound) {
 					t.Fatalf("failed launch execution session error = %v, want ErrSessionNotFound", err)
 				}

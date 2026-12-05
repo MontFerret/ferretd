@@ -61,7 +61,7 @@ func TestDAPShutdownCancelsEarlierLaunches(t *testing.T) {
 				t.Fatalf("preparation/rollback calls = %d/%d, want 1/1", compiled.Load(), closed.Load())
 			}
 
-			workspaces, err := client.server.workspaces.List(t.Context())
+			workspaces, err := client.server.backend.(*localBackend).workspaces.List(t.Context())
 			if err != nil || len(workspaces) != 0 {
 				t.Fatalf("shutdown retained workspaces: %v, %v", workspaces, err)
 			}

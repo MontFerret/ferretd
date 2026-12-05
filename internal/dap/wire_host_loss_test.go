@@ -54,7 +54,7 @@ func TestDAPWireLossOvertakesSuppressedEntry(t *testing.T) {
 	launchDAP(t, client, program, root, false)
 	id := client.server.owned.debug
 
-	watch, err := client.server.debugs.WatchSession(t.Context(), id)
+	watch, err := client.server.backend.(*localBackend).debugs.WatchSession(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}

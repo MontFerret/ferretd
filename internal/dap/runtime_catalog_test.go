@@ -65,13 +65,13 @@ func TestRuntimeConfigurationAcceptsUnusedWire(t *testing.T) {
 		}
 	})
 
-	version, err := nativeRuntimeForTest(t, server.runtimeOwner).Version(t.Context())
+	version, err := nativeRuntimeForTest(t, server.backend.(*localBackend).owner).Version(t.Context())
 	if err != nil || version != runtimes.NativeVersion {
 		t.Fatalf("native runtime version = %q, %v", version, err)
 	}
 
-	if server.catalog.DefaultName() != "local" || len(server.catalog.List()) != 2 {
-		t.Fatalf("catalog = %+v", server.catalog.List())
+	if server.backend.(*localBackend).catalog.DefaultName() != "local" || len(server.backend.(*localBackend).catalog.List()) != 2 {
+		t.Fatalf("catalog = %+v", server.backend.(*localBackend).catalog.List())
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

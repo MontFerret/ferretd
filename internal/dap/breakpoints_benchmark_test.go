@@ -75,14 +75,14 @@ func benchmarkBreakpointServer(b *testing.B) (*Server, string) {
 	b.Cleanup(func() { _ = server.cleanup() })
 	ctx := context.Background()
 
-	workspace, err := server.workspaces.Open(ctx, root)
+	workspace, err := server.backend.(*localBackend).workspaces.Open(ctx, root)
 	if err != nil {
 		b.Fatal(err)
 	}
 
 	server.owned.workspace = workspace.ID()
 
-	session, err := server.executions.CreateSession(ctx, workspace.ID(), "query.fql", "")
+	session, err := server.backend.(*localBackend).executions.CreateSession(ctx, workspace.ID(), "query.fql", "")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func benchmarkBreakpointServer(b *testing.B) (*Server, string) {
 	server.owned.session = session.ID
 	server.owned.coordinates = newSourceCoordinates(session.Text, server.client)
 
-	debug, err := server.debugs.CreateSession(ctx, session.ID, nil, exec.RuntimeOptions{})
+	debug, err := server.backend.(*localBackend).debugs.CreateSession(ctx, session.ID, nil, exec.RuntimeOptions{})
 	if err != nil {
 		b.Fatal(err)
 	}

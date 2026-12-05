@@ -18,6 +18,7 @@ type daemonFixture struct {
 	ready            chan string
 	allowStopFailure bool
 	connection       *client.Client
+	endpoint         client.Endpoint
 }
 
 func newDaemonFixture(t testing.TB, config runtimes.Config) *daemonFixture {
@@ -64,6 +65,8 @@ func newDaemonFixture(t testing.TB, config runtimes.Config) *daemonFixture {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+
+	f.endpoint = parsed
 
 	f.connection, err = client.Dial(ctx, client.WithEndpoint(parsed), client.WithBearerToken("test-token"))
 	if err != nil {
