@@ -10,12 +10,13 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	daemonv1 "github.com/MontFerret/ferretd/gen/ferretd/daemon/v1"
+	debugv1 "github.com/MontFerret/ferretd/gen/ferretd/debug/v1"
 	executionv1 "github.com/MontFerret/ferretd/gen/ferretd/execution/v1"
 	workspacev1 "github.com/MontFerret/ferretd/gen/ferretd/workspace/v1"
 	"github.com/MontFerret/ferretd/internal/transport"
 )
 
-var currentAPIVersion = APIVersion{Major: 1, Minor: 4}
+var currentAPIVersion = APIVersion{Major: 1, Minor: 5}
 
 // Client owns a negotiated connection to a local daemon.
 type Client struct {
@@ -23,6 +24,7 @@ type Client struct {
 	daemon     daemonv1.DaemonServiceClient
 	workspaces *WorkspaceClient
 	executions *ExecutionClient
+	debug      *DebugClient
 }
 
 // Dial discovers or selects an endpoint, connects, and negotiates API compatibility.
@@ -89,6 +91,7 @@ func Dial(ctx context.Context, options ...Option) (*Client, error) {
 	}
 
 	result.executions.serverAPI = info.APIVersion
+	result.debug = &DebugClient{rpc: debugv1.NewDebugServiceClient(connection), serverAPI: info.APIVersion}
 
 	return result, nil
 }
@@ -129,6 +132,9 @@ func (c *Client) Workspaces() *WorkspaceClient {
 func (c *Client) Executions() *ExecutionClient {
 	return c.executions
 }
+
+// Debug returns debugger operations for this connection.
+func (c *Client) Debug() *DebugClient { return c.debug }
 
 // Close releases the client connection without changing daemon state.
 func (c *Client) Close() error {

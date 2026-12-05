@@ -9,13 +9,13 @@ import (
 	"github.com/MontFerret/ferretd/internal/debug"
 )
 
-// Inspect against the domain's current stop even if its watch is still
-// delivering earlier events. Runtime work always follows outside eventMu.
+// Capture the current stop while ordering handle allocation against events.
+// The remote reader delivers replies independently of DAP event dispatch.
 func (s *Server) beginInspection(ctx context.Context, id debug.SessionID) (handleBatch, error) {
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
 
-	stop, err := s.debugs.StopSequence(ctx, id)
+	stop, err := s.backend.stopSequence(ctx, id)
 	if err != nil {
 		return handleBatch{}, err
 	}
@@ -24,6 +24,10 @@ func (s *Server) beginInspection(ctx context.Context, id debug.SessionID) (handl
 }
 
 func (s *Server) sendInspection(ctx context.Context, request *protocol.Request, batch *handleBatch, response protocol.ResponseMessage, fields ...logEnricher) error {
+	if err := s.backend.confirmStop(ctx, batch.session, batch.stop); err != nil {
+		return s.sendFailure(request, err, fields...)
+	}
+
 	s.eventMu.Lock()
 	defer s.eventMu.Unlock()
 
@@ -94,13 +98,8 @@ func (s *Server) commitInspection(ctx context.Context, batch *handleBatch) error
 		return s.watchFailure
 	}
 
-	stop, err := s.debugs.StopSequence(ctx, batch.session)
-	if err != nil {
+	if err := s.backend.checkStop(ctx, batch.session, batch.stop); err != nil {
 		return err
-	}
-
-	if stop != batch.stop {
-		return errInspectionExpired
 	}
 
 	if err := ctx.Err(); err != nil {

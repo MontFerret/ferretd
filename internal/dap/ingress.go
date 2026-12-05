@@ -141,6 +141,7 @@ func (s *Server) receiveRequest(request protocol.RequestMessage, options initial
 
 	var cause error
 	var interrupt context.CancelCauseFunc
+	var interruptWatch context.CancelFunc
 	switch typed := request.(type) {
 	case *variablesRequest:
 		s.queuedVariables[typed.Seq] = false
@@ -180,8 +181,12 @@ func (s *Server) receiveRequest(request protocol.RequestMessage, options initial
 			}
 		}
 
-		if _, disconnect := request.(*protocol.DisconnectRequest); disconnect {
+		switch request.(type) {
+		case *protocol.DisconnectRequest:
 			interrupt = s.activeCancel
+			interruptWatch = s.watchInterrupt
+		case *protocol.TerminateRequest:
+			interruptWatch = s.watchInterrupt
 		}
 	}
 
@@ -189,6 +194,10 @@ func (s *Server) receiveRequest(request protocol.RequestMessage, options initial
 
 	if interrupt != nil {
 		interrupt(cause)
+	}
+
+	if interruptWatch != nil {
+		interruptWatch()
 	}
 
 	return envelope
@@ -310,10 +319,15 @@ func (s *Server) stop(err error) {
 	s.failure = err
 	cancel := s.runStop
 	interrupt := s.activeCancel
+	interruptWatch := s.watchInterrupt
 	s.stateMu.Unlock()
 
 	if interrupt != nil {
 		interrupt(err)
+	}
+
+	if interruptWatch != nil {
+		interruptWatch()
 	}
 
 	if cancel != nil {

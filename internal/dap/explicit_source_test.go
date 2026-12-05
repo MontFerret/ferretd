@@ -81,7 +81,7 @@ func TestDAPLaunchExplicitExcludedSource(t *testing.T) {
 	owned := client.server.owned
 	client.server.stateMu.Unlock()
 
-	snapshot, err := client.server.executions.GetSession(t.Context(), owned.session)
+	snapshot, err := client.server.backend.(*localBackend).executions.GetSession(t.Context(), owned.session)
 	if err != nil {
 		t.Fatal(err)
 	}

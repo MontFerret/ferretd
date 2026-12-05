@@ -110,7 +110,7 @@ func TestDAPUnicodePositionsUseCompiledSnapshot(t *testing.T) {
 						t.Fatalf("frame = %+v, breakpoint = %+v", frame, breakpoint)
 					}
 
-					snapshot, err := client.server.executions.GetSession(t.Context(), client.server.owned.session)
+					snapshot, err := client.server.backend.(*localBackend).executions.GetSession(t.Context(), client.server.owned.session)
 					if err != nil || snapshot.Text != test.text {
 						t.Fatalf("retained source changed, error = %v", err)
 					}

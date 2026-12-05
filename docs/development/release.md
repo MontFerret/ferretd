@@ -111,9 +111,8 @@ refreshed without depending on the artifact host during ordinary validation.
 ### Protobuf generation
 
 The generation target invokes the pinned Buf CLI configuration. Generation
-cleans and recreates checked-in daemon, workspace, and execution outputs below
-`gen/`. The debug source contract is intentionally absent from generation
-inputs.
+cleans and recreates checked-in daemon, workspace, execution, and debug outputs
+below `gen/`.
 
 For protobuf changes:
 

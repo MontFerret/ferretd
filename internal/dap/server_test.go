@@ -77,8 +77,8 @@ func TestNewConstructsNativeRuntimeAdapter(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	if _, ok := nativeRuntimeForTest(t, server.runtimeOwner).(*uapi.Runtime); !ok {
-		t.Fatalf("New runtime = %T, want native Ferret adapter", nativeRuntimeForTest(t, server.runtimeOwner))
+	if _, ok := nativeRuntimeForTest(t, server.backend.(*localBackend).owner).(*uapi.Runtime); !ok {
+		t.Fatalf("New runtime = %T, want native Ferret adapter", nativeRuntimeForTest(t, server.backend.(*localBackend).owner))
 	}
 
 	if err := server.cleanup(); err != nil {
@@ -465,7 +465,7 @@ func TestDAPLaunchIgnoresUnknownMetadataAndPreservesSupportedArguments(t *testin
 				t.Fatalf("owned Session = %+v, want program %q and stopOnEntry", owned, program)
 			}
 
-			opened, err := client.server.workspaces.Get(context.Background(), owned.workspace)
+			opened, err := client.server.backend.(*localBackend).workspaces.Get(context.Background(), owned.workspace)
 			if err != nil {
 				t.Fatalf("Get workspace: %v", err)
 			}
@@ -474,7 +474,7 @@ func TestDAPLaunchIgnoresUnknownMetadataAndPreservesSupportedArguments(t *testin
 				t.Fatalf("workspace root = %q, want %q", opened.Root(), root)
 			}
 
-			snapshot, err := client.server.debugs.GetSession(context.Background(), owned.debug)
+			snapshot, err := client.server.backend.(*localBackend).debugs.GetSession(context.Background(), owned.debug)
 			if err != nil {
 				t.Fatalf("GetSession: %v", err)
 			}
@@ -819,7 +819,7 @@ RETURN outer(@input) + box.value`)
 	debugID := client.server.owned.debug
 	client.server.stateMu.Unlock()
 
-	debugSnapshot, err := client.server.debugs.GetSession(context.Background(), debugID)
+	debugSnapshot, err := client.server.backend.(*localBackend).debugs.GetSession(context.Background(), debugID)
 	if err != nil || debugSnapshot.State != debug.StateCreated {
 		t.Fatalf("debug Session before configurationDone = %+v, %v", debugSnapshot, err)
 	}

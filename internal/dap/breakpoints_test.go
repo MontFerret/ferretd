@@ -92,7 +92,7 @@ func TestDAPReplacementOrdersResponseAndPreservesConcurrentHitIDs(t *testing.T) 
 			oldID := first.Body.Breakpoints[0].Id
 			completePendingDAPLaunch(t, client)
 
-			subscription, err := client.server.debugs.WatchSession(ctx, client.server.owned.debug)
+			subscription, err := client.server.backend.(*localBackend).debugs.WatchSession(ctx, client.server.owned.debug)
 			if err != nil {
 				t.Fatal(err)
 			}

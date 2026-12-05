@@ -29,6 +29,8 @@ func convertAPIDiagnostic(uri source.URI, fallbackText string, value apidiagnost
 		text = fallbackText
 	}
 
+	value.Source.Content = ""
+	value.Annotations = append([]apidiagnostics.Annotation(nil), value.Annotations...)
 	mapper := source.NewMapper(text)
 	result := Diagnostic{
 		URI:      uri,
@@ -36,6 +38,7 @@ func convertAPIDiagnostic(uri source.URI, fallbackText string, value apidiagnost
 		Severity: SeverityError,
 		Source:   "ferret",
 		Code:     value.Kind.String(),
+		Native:   value,
 	}
 
 	primaryIndex := -1

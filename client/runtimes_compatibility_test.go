@@ -48,7 +48,7 @@ func TestOlderDaemonRemainsCompatibleWithoutDiscovery(t *testing.T) {
 
 	t.Cleanup(func() { _ = c.Close() })
 
-	if negotiated := <-old.negotiations; negotiated != (APIVersion{Major: 1, Minor: 4}) {
+	if negotiated := <-old.negotiations; negotiated != (APIVersion{Major: 1, Minor: 5}) {
 		t.Fatalf("negotiated = %+v", negotiated)
 	}
 

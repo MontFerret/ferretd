@@ -92,17 +92,13 @@ and debugger construction are cancelled before Session close waits for creators.
 
 ## DAP composition
 
-The `dap` command runs one protocol-pure server over stdin and stdout. It does
-not connect to `ferretd serve`. DAP composition constructs an owning Universal
-runtime with Ferret's `uapi.New`, transfers it to its own `runtimes.Owner`, and
-passes that owner to in-process execution alongside workspace and debug managers.
-The compiled launch Session acquires the exact `runtimeName` or configured
-default and retains its binding. Normal/debug Plans and the debugger share that
-binding and immutable source. DAP reads the resolved name from the Session
-snapshot and acknowledges it in the successful launch response. Initialization
-advertises selection/cancel support without acquiring or probing any runtime.
-Unused Wire definitions never connect. DAP also owns one launched workspace,
-execution Session, and DebugSession.
+The `dap` command uses the same stdio handlers with either backend. Standalone
+composition transfers its Universal runtime to its own runtime owner and owns
+its workspace and launched Sessions. The daemon backend uses the public Go
+client and borrows a workspace registration. Its launch acquires a dedicated
+execution Session and DebugSession through the control stream. Both backends
+acknowledge the resolved runtime name and supply the exact compiled source
+bytes to the DAP coordinate index. Initialization acquires no runtime.
 
 Launch explicitly selects its `program` through the same workspace refresh as
 gRPC Session creation. A regular lowercase `.fql` file under `.tmp`, another
@@ -210,7 +206,9 @@ A response stages only new mappings. Runtime reads take place outside the
 adapter event and handle locks. Inspection successes and failures share the
 same encoded JSON limit. At the ordered write, the adapter checks cancellation,
 ownership, recorded watch failure and the authoritative stopped sequence before
-publishing the batch. The stop check observes the retained Wire connection
+publishing the batch. The remote backend checks the stop over gRPC before
+taking the publication locks and then checks the newest received lifecycle
+sequence during commit. The stop check observes the retained Wire connection
 outcome even when the connection observer has yet to run. A failed read,
 conversion or publication leaves all prior mappings usable within their stop.
 A write failure after publication follows normal transport shutdown. Running
@@ -279,7 +277,7 @@ a resume the command owns its terminal result and any partial output. A
 subsequent stop checks for loss before publication. The terminal transition
 detaches the observer.
 
-Adapter cleanup interrupts active work, waits for preparation rollback, cancels
+Standalone adapter cleanup interrupts active work, waits for preparation rollback, cancels
 and joins the watch outside `eventMu`, terminates and closes the DebugSession,
 closes its execution Session, closes the workspace, closes each manager, and
 then closes the runtime owner exactly once. The execution Session releases its
@@ -296,15 +294,19 @@ external application or Wire server. Preparation rollback failures remain in
 failure details and final close results. Watch/send failure settles outstanding
 launch state and cannot emit duplicate terminal events.
 
+Daemon-connected cleanup cancels and joins the local watch and releases the
+controlling stream. The daemon settles that stream's execution Session through
+the existing execution close hook. Workspace closure and daemon shutdown also
+settle those children. Per-operation cancellation is separate from stream
+closure. Wire can finish a bounded allocation after cancellation to recover and
+release its remote handle.
+
 ## Deliberate exclusions
 
-DAP is stdio-only and single-session. It does not attach to `ferretd serve`,
-restart sessions, mutate variables, execute backwards, or implement advanced
-breakpoint forms that Ferret and the adapter do not currently support.
-
-`proto/ferretd/debug/v1` remains an ungenerated placeholder. There is no debug
-gRPC registration, daemon RPC behavior, generated debug package, or supported
-public debug client. DAP work must not create those surfaces as a side effect.
+DAP uses one controller per launched query. Starting a debugger requires a
+saved workspace source. Attaching to existing execution, restarting sessions,
+mutating variables, reverse execution, and advanced breakpoint forms remain
+outside the supported contract.
 
 ## Testing changes
 

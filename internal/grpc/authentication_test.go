@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 
 	daemonv1 "github.com/MontFerret/ferretd/gen/ferretd/daemon/v1"
+	debugv1 "github.com/MontFerret/ferretd/gen/ferretd/debug/v1"
 	"github.com/MontFerret/ferretd/internal/workspace"
 )
 
@@ -22,9 +23,12 @@ func TestBearerAuthenticationProtectsUnaryAndStreamingRPCs(t *testing.T) {
 	listener := bufconn.Listen(1024 * 1024)
 	workspaces := workspace.New()
 
+	executions := mustNewExecutionManager(t, workspaces)
+
 	server, err := New(
 		workspaces,
-		mustNewExecutionManager(t, workspaces),
+		executions,
+		mustNewDebugManager(t, executions),
 		mustNewRuntimeCatalog(t),
 		"dev",
 		"instance",
@@ -56,6 +60,7 @@ func TestBearerAuthenticationProtectsUnaryAndStreamingRPCs(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 
 	client := healthv1.NewHealthClient(connection)
+	debugClient := debugv1.NewDebugServiceClient(connection)
 	for _, authorization := range []string{"", "Bearer wrong-token"} {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 
@@ -80,6 +85,19 @@ func TestBearerAuthenticationProtectsUnaryAndStreamingRPCs(t *testing.T) {
 
 		if status.Code(watchErr) != codes.Unauthenticated {
 			t.Fatalf("Watch authorization %q error = %v, want Unauthenticated", authorization, watchErr)
+		}
+
+		if _, err := debugClient.GetCapabilities(ctx, &debugv1.GetCapabilitiesRequest{}); status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("unauthenticated debug capabilities = %v", err)
+		}
+
+		stream, streamErr := debugClient.Control(ctx)
+		if streamErr == nil {
+			_, streamErr = stream.Recv()
+		}
+
+		if status.Code(streamErr) != codes.Unauthenticated {
+			t.Fatalf("unauthenticated control = %v", streamErr)
 		}
 
 		cancel()
@@ -114,6 +132,25 @@ func TestBearerAuthenticationProtectsUnaryAndStreamingRPCs(t *testing.T) {
 
 	if response.Status != healthv1.HealthCheckResponse_SERVING {
 		t.Fatalf("watched health status = %v, want SERVING", response.Status)
+	}
+
+	if caps, err := debugClient.GetCapabilities(ctx, &debugv1.GetCapabilitiesRequest{}); err != nil || !caps.GetSupportsBreakpoints() {
+		t.Fatalf("authenticated debug capabilities = %v, %v", caps, err)
+	}
+
+	// This authenticated peer never submits an acquisition. Independent debug
+	// draining must end the RPC so GracefulStop cannot wait for it indefinitely.
+	idleContext := metadata.AppendToOutgoingContext(t.Context(), authorizationMetadataKey, "Bearer correct-token")
+
+	idle, err := debugClient.Control(idleContext)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server.DrainDebug()
+
+	if _, err := idle.Recv(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("idle debug stream during drain = %v", err)
 	}
 
 	cancel()

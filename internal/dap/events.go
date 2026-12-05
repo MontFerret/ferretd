@@ -32,7 +32,7 @@ const (
 	outputCategoryStderr = "stderr"
 )
 
-func (s *Server) watchDebugSession(subscription debug.Subscription) {
+func (s *Server) watchDebugSession(ctx context.Context, subscription debug.Subscription) {
 	defer close(s.watchDone)
 	defer func() {
 		s.eventMu.Lock()
@@ -41,6 +41,8 @@ func (s *Server) watchDebugSession(subscription debug.Subscription) {
 		s.eventMu.Unlock()
 	}()
 
+	terminalObserved := false
+
 	for {
 		select {
 		case <-s.watchStop:
@@ -48,7 +50,7 @@ func (s *Server) watchDebugSession(subscription debug.Subscription) {
 		case event, ok := <-subscription.Events:
 			if !ok {
 				for err := range subscription.Errors {
-					if err != nil {
+					if err != nil && !terminalObserved {
 						s.failWatch(fmt.Errorf("debug session watch failed: %w", err))
 					}
 				}
@@ -59,10 +61,16 @@ func (s *Server) watchDebugSession(subscription debug.Subscription) {
 			s.eventMu.Lock()
 			s.stateMu.Lock()
 			closed := s.ownedClosed || s.closing || (s.pendingLaunch != nil && s.pendingLaunch.cause != nil)
+			preparing := s.pendingLaunch != nil
 			s.stateMu.Unlock()
 
 			if !closed {
-				s.handleDebugEvent(event)
+				if preparing && event.Snapshot.State.Terminal() {
+					s.failWatch(errors.New("debug session ended during launch configuration"))
+				} else {
+					s.handleDebugEvent(ctx, event)
+					terminalObserved = event.Snapshot.State.Terminal()
+				}
 			}
 
 			s.eventMu.Unlock()
@@ -70,7 +78,7 @@ func (s *Server) watchDebugSession(subscription debug.Subscription) {
 	}
 }
 
-func (s *Server) handleDebugEvent(event debug.Event) {
+func (s *Server) handleDebugEvent(ctx context.Context, event debug.Event) {
 	snapshot := event.Snapshot
 	if snapshot.State.Terminal() {
 		s.initialStop = nil
@@ -107,10 +115,14 @@ func (s *Server) handleDebugEvent(event debug.Event) {
 				Msg("DAP execution stopped")
 			s.invalidateHandles("suppressed entry")
 
-			if _, err := s.debugs.ContinueSession(context.Background(), snapshot.ID); err != nil {
+			if err := s.backend.command(ctx, snapshot.ID, continueCommand); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+
 				// Loss can commit after entry was queued. The terminal snapshot
 				// owns its output, exit code and termination ordering.
-				if errors.Is(err, debug.ErrSessionTerminal) {
+				if errors.Is(err, debug.ErrSessionTerminal) || errors.Is(err, debug.ErrSessionNotFound) {
 					return
 				}
 

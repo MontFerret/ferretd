@@ -43,7 +43,7 @@ func TestDAPOlderQueuedStopPreservesNewerCommandHits(t *testing.T) {
 	ids.replace("program", nil, nil)
 
 	for index, hit := range []apidebugger.BreakpointID{10, 11} {
-		server.handleDebugEvent(debug.Event{Snapshot: debug.SessionSnapshot{
+		server.handleDebugEvent(t.Context(), debug.Event{Snapshot: debug.SessionSnapshot{
 			State: debug.StateStopped, Reason: apidebugger.ReasonBreakpoint,
 			HitBreakpointIDs: []apidebugger.BreakpointID{hit},
 		}})

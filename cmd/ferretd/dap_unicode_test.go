@@ -7,10 +7,28 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/MontFerret/ferretd/internal/runtimes"
 )
 
 func TestDAPProcessUnicodeCoordinatesAndSnapshot(t *testing.T) {
 	binary := buildDAPProcess(t)
+
+	for _, mode := range []string{"standalone", "daemon"} {
+		t.Run(mode, func(t *testing.T) {
+			var remote *dapTestDaemon
+
+			if mode == "daemon" {
+				remote = startDAPTestDaemon(t, runtimes.Config{}, false)
+			}
+
+			testDAPProcessUnicodeCoordinates(t, binary, remote)
+		})
+	}
+}
+
+func testDAPProcessUnicodeCoordinates(t *testing.T, binary string, remote *dapTestDaemon) {
+	t.Helper()
 
 	tests := []struct {
 		name        string
@@ -34,7 +52,15 @@ func TestDAPProcessUnicodeCoordinatesAndSnapshot(t *testing.T) {
 						t.Fatal(err)
 					}
 
-					client := newDAPProcessClient(t, binary)
+					var client *dapProcessClient
+
+					if remote == nil {
+						client = newDAPProcessClient(t, binary)
+					} else {
+						registration := remote.register(t, root)
+						client = remote.adapter(t, binary, registration.ID)
+					}
+
 					client.send("initialize", map[string]any{
 						"adapterID": "ferretd", "linesStartAt1": lineBase == 1, "columnsStartAt1": columnBase == 1,
 					})

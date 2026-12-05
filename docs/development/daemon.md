@@ -2,7 +2,7 @@
 
 The `serve` command runs the local gRPC daemon. Command setup remains thin:
 `cmd/ferretd` parses process-facing options and composes `internal/daemon`, while
-domain state stays in the workspace and execution managers.
+domain state stays in the workspace, execution, and debug managers.
 
 See [architecture.md](architecture.md) for the repository-wide dependency map
 and [workspace.md](workspace.md) or [execution.md](execution.md) for the state
@@ -23,7 +23,7 @@ with a bounded shutdown context. Process signals cancel the root context in
 The daemon constructs its owning Universal runtime with Ferret's upstream
 `uapi.New`, supplying the selected Ferret Core version independently of the
 daemon version, and transfers it into `runtimes.Owner`. Composition owns that
-owner alongside one workspace manager, one execution manager, and one gRPC server.
+owner alongside the workspace, execution, and debug managers and the gRPC server.
 The execution manager borrows the owner and acquires one binding per compiled
 Session. It registers its workspace close hook during construction so children,
 Plans, and bindings are released before workspace state.
@@ -85,13 +85,11 @@ port for an ephemeral TCP listener and is never filtered by `--log-level`.
 
 `Stop` is idempotent and coordinates these responsibilities:
 
-1. mark health unavailable;
-2. close execution resources;
-3. clear workspaces;
-4. drain gRPC under the committed cleanup operation;
-5. close the local listener;
-6. close the runtime owner and shared root exactly once, after Session bindings;
-7. publish one retained stop result to concurrent callers.
+1. Mark health unavailable and drain debug admission.
+2. Close execution resources and settle debugger children through the Session close hook.
+3. Close the debug manager and clear workspaces.
+4. Drain gRPC and close the local listener.
+5. Close the runtime owner and publish the retained shutdown result.
 
 Cancellation and partial startup must not leave a listener, manager resource,
 runtime, or goroutine behind. Once stop commits, cleanup proceeds under its own
@@ -135,17 +133,17 @@ option.
 ## gRPC services and compatibility
 
 `internal/grpc` registers the standard health service plus the implemented
-daemon, workspace, and execution services. It converts protobuf values and
+daemon, workspace, execution, and debug services. It converts protobuf values and
 domain errors without retaining workspace, Session, or Execution state.
 
 Clients send their API version during daemon information negotiation. A major
 version mismatch is rejected with structured compatibility detail; minor
-versions are additive. The current version is 1.4. Transport and bootstrap
+versions are additive. The current version is 1.5. Transport and bootstrap
 features do not change the RPC API version. Process-local state survives client
 disconnects but not daemon restarts.
 
 The supported `client` package owns public discovery, dialing, negotiation,
-workspace and execution facades, stream handling, conversion, and error
+workspace, execution, and debug facades, stream handling, conversion, and error
 classification. Generated clients remain an implementation detail. Changes to
 public client types, endpoint behavior, or error identity require compatibility
 review and boundary tests.
@@ -172,6 +170,21 @@ API 1.4 adds workspace-scoped Session acquisition cancellation. Clients that
 need to recover from a lost creation reply can allocate a UUID before dispatch.
 See [Recoverable Session acquisition](execution.md#recoverable-session-acquisition-api-14).
 
+API 1.5 adds `DebugService`. `GetCapabilities` describes the daemon service
+without resolving a target. One bidirectional `Control` stream owns one
+acquisition from its first request. The server refreshes the selected relative
+path in the existing workspace, compiles a dedicated execution Session on the
+resolved runtime, and creates the debugger. The acknowledgment includes the
+immutable source identity, revision, and exact compiled bytes.
+
+Typed operations use increasing request IDs. Cancellation targets one ID
+while the stream continues receiving. Events use the debug manager's sequence.
+A stopped sequence fences inspection. Release, stream loss, workspace closure,
+completion, and daemon shutdown settle the dedicated Session. The runtime
+owner and workspace remain owned by the daemon. Request, response, and source
+limits are 4 MiB, 8 MiB, and 4 MiB respectively. The stream and client use
+bounded queues. Transport interruption requires a fresh explicit acquisition.
+
 ## Protobuf ownership and generation
 
 Source contracts live below `proto/ferretd` in versioned packages:
@@ -179,11 +192,10 @@ Source contracts live below `proto/ferretd` in versioned packages:
 * daemon v1: information, negotiation, shutdown, and runtime discovery;
 * workspace v1: open, get, list, and close;
 * execution v1: Session and Execution lifecycle plus execution watching;
-* debug v1: an unimplemented placeholder capability declaration.
+* debug v1: capabilities and one controlling debugger stream.
 
-`buf.gen.yaml` intentionally includes only daemon, workspace, and execution.
-Pinned Buf and Go protobuf tools generate checked-in code below `gen/`. Debug
-generation, registration, gRPC behavior, and public client APIs remain absent.
+`buf.gen.yaml` includes all four contracts. Pinned Buf and Go protobuf tools
+generate checked-in code below `gen/`.
 
 Never edit `gen/` directly. Change the versioned source and generation
 configuration, run the repository generation target, inspect the complete

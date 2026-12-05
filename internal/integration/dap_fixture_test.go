@@ -40,10 +40,19 @@ type (
 
 func newFramedDAPClient(t *testing.T, configuration runtimes.Config) *framedDAPClient {
 	t.Helper()
+
+	return newFramedDAPAdapter(t, func(input io.Reader, output io.Writer) (*ferretdap.Server, error) {
+		return ferretdap.New(input, output, ferretdap.Options{RuntimeConfig: configuration})
+	})
+}
+
+func newFramedDAPAdapter(t *testing.T, create func(io.Reader, io.Writer) (*ferretdap.Server, error)) *framedDAPClient {
+	t.Helper()
+
 	input, requests := io.Pipe()
 	responses, output := io.Pipe()
 
-	adapter, err := ferretdap.New(input, output, ferretdap.Options{RuntimeConfig: configuration})
+	adapter, err := create(input, output)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package diagnostic
 import (
 	"strings"
 
+	apidiagnostics "github.com/MontFerret/api/diagnostics"
 	apisource "github.com/MontFerret/api/source"
 
 	ferretdiagnostics "github.com/MontFerret/ferret/v2/pkg/diagnostics"
@@ -21,6 +22,10 @@ func Convert(uri source.URI, mapper *source.Mapper, value *ferretdiagnostics.Dia
 		Severity: SeverityError,
 		Source:   "ferret",
 		Code:     value.Kind.String(),
+		Native: apidiagnostics.Diagnostic{
+			Kind: apidiagnostics.Kind(value.Kind.String()), Message: value.Message,
+			Source: apisource.Source{Name: uri.String()}, Hint: value.Hint, Note: value.Note,
+		},
 	}
 
 	primaryIndex := -1
@@ -41,6 +46,11 @@ func Convert(uri source.URI, mapper *source.Mapper, value *ferretdiagnostics.Dia
 	}
 
 	for index, span := range value.Spans {
+		result.Native.Annotations = append(result.Native.Annotations, apidiagnostics.Annotation{
+			Range:   apisource.Range{Location: apisource.Location{SourceName: uri.String()}, Span: apisource.Span(span.Span)},
+			Message: span.Label, Primary: span.Main,
+		})
+
 		if index == primaryIndex {
 			continue
 		}

@@ -2,6 +2,8 @@
 package diagnostic
 
 import (
+	apidiagnostics "github.com/MontFerret/api/diagnostics"
+
 	"github.com/MontFerret/ferretd/internal/source"
 )
 
@@ -18,6 +20,8 @@ type (
 		Source             string
 		Code               string
 		RelatedInformation []RelatedInformation
+		// Native retains the original annotations alongside the UTF-16 projection.
+		Native apidiagnostics.Diagnostic
 	}
 
 	// RelatedInformation describes a source location related to a diagnostic.
@@ -36,6 +40,7 @@ const (
 // Clone returns an independent copy of the diagnostic's mutable data.
 func (d Diagnostic) Clone() Diagnostic {
 	result := d
+	result.Native.Annotations = append([]apidiagnostics.Annotation(nil), d.Native.Annotations...)
 	result.RelatedInformation = append([]RelatedInformation(nil), d.RelatedInformation...)
 
 	return result

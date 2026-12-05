@@ -5,7 +5,31 @@ stdout. Stdout contains framed DAP messages only. Adapter diagnostics are
 newline-delimited JSON records on the process stderr stream; process-facing
 errors are also written to stderr.
 
-## Runtime configuration
+## Connect to an existing daemon
+
+Start the adapter with the daemon's local endpoint and a workspace ID returned
+by that daemon. The workspace owner can register a root with
+[the Go client](daemon.md#debug-a-query-from-go).
+
+```sh
+ferretd dap --endpoint "$DAEMON_ENDPOINT" --workspace-id "$WORKSPACE_ID"
+```
+
+For authenticated loopback TCP, also pass `--auth-token-env FERRETD_TOKEN`.
+Use the same token environment value as the daemon. The adapter negotiates API
+1.5 or later in the 1.x series during launch and reports connection, capability,
+and registration failures to the editor. A daemon restart invalidates its old
+workspace IDs. Daemon-connected DAP uses the registered root and the daemon's
+runtime catalog. Supply `--runtime-config` only in standalone mode.
+
+Each launch acquires its own debugger and execution Session. The daemon releases
+them after completion, disconnect, or loss of the controlling stream. Other
+clients continue to use the shared workspace and its configured runtimes.
+Closing the registration terminates its debuggers. A canceled inspection leaves
+the debugger available at that stop. Recovery after transport loss requires an
+explicit new launch.
+
+## Standalone runtime configuration
 
 Standalone DAP accepts the same startup definitions as `ferretd serve`:
 
@@ -86,9 +110,9 @@ Launch arguments:
 * `program` (required): an existing local `.fql` file, absolute or relative to
   `cwd`;
 * `cwd` (optional): an existing compilation/workspace root containing `program`;
-  when omitted, the program directory is used;
+  standalone defaults to the program directory. Daemon-connected mode uses the registered root and requires a supplied `cwd` to identify that same directory;
 * `runtimeName` (optional, Ferret-specific): an exact configured runtime name;
-  omitted or empty uses this adapter process's configured default;
+  omitted or empty uses the default of the catalog that owns the session;
 * `noDebug` (optional, default `false`): must be a boolean; `true` is unsupported;
 * `workingDirectory` (optional, Ferret-specific): a runtime filesystem root,
   interpreted and validated by the selected runtime's provider;
@@ -151,10 +175,9 @@ Example launch configuration:
 }
 ```
 
-The IDE must separately configure the adapter executable with
-`--runtime-config /project/.ferret/runtimes.json`. Configuration paths, endpoints,
-credentials, and connection options are not launch arguments. This example does
-not imply existing IDE extensions already configure these layers.
+Configure standalone adapters with `--runtime-config /project/.ferret/runtimes.json`.
+For daemon-connected adapters, configure the runtime file on `serve` and supply
+the endpoint and workspace ID as adapter process arguments.
 
 ## Runtime selection compatibility
 
@@ -392,8 +415,7 @@ DAP JSON transport remains UTF-8 independently of source-coordinate units.
 
 ## Exclusions
 
-DAP is stdio-only and owns one launched session. It does not connect to
-`ferretd serve`, listen on TCP, attach to an existing process, restart a session,
-mutate variables, execute backwards, or implement conditional, hit-count, log,
-function, data, or instruction breakpoints. Debug gRPC and public Go client APIs
-remain unimplemented.
+DAP uses stdio and launches one query per adapter session. Attaching to an
+existing process, restarting a session, mutating variables, reverse execution,
+and conditional, hit-count, log, function, data, or instruction breakpoints
+are outside the supported contract.

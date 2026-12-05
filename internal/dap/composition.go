@@ -80,6 +80,13 @@ func newServer(input io.Reader, output io.Writer, options Options, runtime api.R
 		return nil, errors.Join(fmt.Errorf("create debug manager: %w", err), cleanupErr)
 	}
 
+	backend := &localBackend{workspaces: workspaces, executions: executions, debugs: debugs, owner: owner, catalog: catalog}
+
+	return newBackendServer(input, output, options, backend), nil
+}
+
+func newBackendServer(input io.Reader, output io.Writer, options Options, backend debugBackend) *Server {
+	options = options.normalized()
 	readerClose, _ := input.(io.Closer)
 	writerClose, _ := output.(io.Closer)
 
@@ -91,11 +98,7 @@ func newServer(input io.Reader, output io.Writer, options Options, runtime api.R
 		readerClose:     readerClose,
 		writer:          output,
 		writerClose:     writerClose,
-		workspaces:      workspaces,
-		executions:      executions,
-		debugs:          debugs,
-		runtimeOwner:    owner,
-		catalog:         catalog,
+		backend:         backend,
 		logger:          options.Logger.With().Str("component", "dap").Logger(),
 		handles:         newHandleTable(),
 		breakpoints:     newBreakpointIDs(),
@@ -104,5 +107,5 @@ func newServer(input io.Reader, output io.Writer, options Options, runtime api.R
 			linesStartAt1:   true,
 			columnsStartAt1: true,
 		},
-	}, nil
+	}
 }

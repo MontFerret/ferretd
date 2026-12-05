@@ -484,7 +484,7 @@ func TestRuntimeDelayedPageAcrossStops(t *testing.T) {
 			s := f.server
 			id, _ := s.configuredDebug(true)
 
-			watch, err := s.debugs.WatchSession(t.Context(), id)
+			watch, err := s.backend.(*localBackend).debugs.WatchSession(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -499,7 +499,7 @@ func TestRuntimeDelayedPageAcrossStops(t *testing.T) {
 				defer s.eventMu.Unlock()
 				close(release)
 
-				if _, err := s.debugs.ContinueSession(t.Context(), id); err != nil {
+				if _, err := s.backend.(*localBackend).debugs.ContinueSession(t.Context(), id); err != nil {
 					t.Fatal(err)
 				}
 
@@ -758,7 +758,7 @@ func TestRuntimeMixedDirectFilters(t *testing.T) {
 				{entry.reference, apidebugger.VariablePage{Filter: apidebugger.VariableFilterIndexed, Count: -1}, apidebugger.ErrInvalidVariablePage},
 				{apidebugger.ValueReference(math.MaxInt32), apidebugger.VariablePage{Filter: apidebugger.VariableFilterIndexed, Count: 1}, apidebugger.ErrInvalidValueReference},
 			} {
-				if _, err := f.server.debugs.Variables(t.Context(), id, tc.ref, tc.page); !errors.Is(err, tc.want) {
+				if _, err := f.server.backend.(*localBackend).debugs.Variables(t.Context(), id, tc.ref, tc.page); !errors.Is(err, tc.want) {
 					t.Fatalf("domain error %v, want %v", err, tc.want)
 				}
 			}
